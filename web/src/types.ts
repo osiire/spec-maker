@@ -40,6 +40,25 @@ export interface Problem {
   scenario: string | null;
 }
 
+export interface Arrow {
+  from: string;
+  to: string;
+}
+
+/** A run of a process flow. */
+export interface FlowScenario extends Found {
+  frames: { ran: string | null; tokens: Arrow[] }[];
+}
+
+export interface FlowAnalysis {
+  type: "flow";
+  steps: { id: string; kind: string }[];
+  arrows: Arrow[];
+  rules: Rule[];
+  problems: Problem[];
+  states: number;
+}
+
 export interface Rule {
   name: string;
   holds: boolean;
@@ -81,8 +100,8 @@ export interface View {
   model: string;
   source: string | null;
   error: string | null;
-  analysis: Analysis | ObjectAnalysis | null;
-  scenarios: (Scenario | ObjectScenario)[];
+  analysis: Analysis | ObjectAnalysis | FlowAnalysis | null;
+  scenarios: (Scenario | ObjectScenario | FlowScenario)[];
   shown: { id: string; step: number } | null;
   highlight: { states: string[]; edges: Edge[] };
   notes: Note[];

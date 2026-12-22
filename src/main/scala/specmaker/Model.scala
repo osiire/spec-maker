@@ -9,14 +9,14 @@ case class Step(state: String, input: Option[String], vars: Map[String, String])
   )
 
 /** Something the solver found that the view can play. */
-sealed trait Found:
+trait Found:
   def id: String
   def kind: String
   def length: Int
   def json: ujson.Obj
 
 /** The result of analyzing a model. */
-sealed trait Report:
+trait Report:
   def problems: Vector[Problem]
   def scenarios: Vector[Found]
   def json: ujson.Obj

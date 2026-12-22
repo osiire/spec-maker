@@ -21,9 +21,11 @@ trait Engine:
   def find(goal: String, count: Int, idPrefix: String): Vector[Found]
 
 object Engine:
-  /** A model with `sig Machine` is shown as a state machine, any other as objects. */
+  /** `sig Process` makes a process flow, `sig Machine` a state machine; any other model is shown as objects. */
   def load(file: Path, source: String, steps: Int, scope: Option[Int], imported: (Path, String) => Unit): Engine =
-    if AlloyFile(file, source, imported).hasSig("Machine") then Analyzer(file, source, steps, scope, imported)
+    val model = AlloyFile(file, source, imported)
+    if model.hasSig("Process") && model.hasSig("Step") then FlowAnalyzer(file, source, steps, scope, imported)
+    else if model.hasSig("Machine") then Analyzer(file, source, steps, scope, imported)
     else ObjectAnalyzer(file, source, steps, scope, imported)
 
 /** Parses a model and runs commands on it.

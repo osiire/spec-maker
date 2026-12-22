@@ -15,8 +15,11 @@ object Mcp:
     """spec-maker shows an Alloy 6 state machine to the user in a browser and verifies it.
       |Edit the .als file with your normal file tools; it is re-analyzed when it changes.
       |Any model can be opened: its check and run commands are executed and their instances shown.
-      |A model with `sig Machine` is shown as a state diagram instead. For other models, highlight
-      |and annotate take object ids in place of state names.
+      |A model with `sig Machine` is shown as a state diagram instead. A model with `sig Step`,
+      |`sig Arrow` (fields `from`, `to`), `one sig Process` (fields `var token: set Arrow`,
+      |`var ran: lone Step`) and `pred moves[s, now, later]` is shown as a process flow; see examples/order_flow.als.
+      |For models other than state machines, highlight and annotate take step or object ids
+      |in place of state names.
       |State machine conventions: `abstract sig State` and `abstract sig Event` extended only by `one sig`s;
       |`one sig Machine` with `var state: one State` and `var input: lone Event`;
       |optional `sig Final in State` for states that may be terminal.
