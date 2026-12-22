@@ -1,0 +1,15 @@
+{
+  "name": "spec-maker-view",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/app.ts --bundle --minify --outfile=dist/web/app.js && cp src/index.html src/style.css dist/web/"
+  },
+  "dependencies": {
+    "cytoscape": "3.35.1",
+    "cytoscape-dagre": "4.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  }
+}

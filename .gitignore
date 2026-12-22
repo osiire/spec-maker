@@ -1,0 +1,9 @@
+.tools/
+target/
+project/target/
+project/project/
+.bsp/
+web/node_modules/
+web/dist/
+alloy6/
+.claude/settings.local.json

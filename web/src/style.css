@@ -1,0 +1,40 @@
+:root {
+  --bg: #fafafa; --panel: #ffffff; --text: #1c1e21; --muted: #6b7078;
+  --line: #9aa0a8; --mark: #2563eb; --on-mark: #ffffff; --bad: #b42318;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; height: 100vh; display: grid;
+  grid-template: "header header" auto "error error" auto "main code" minmax(0, 1fr) "aside code" 14rem / minmax(0, 1fr) minmax(0, 36rem);
+  font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text);
+}
+header { grid-area: header; display: flex; gap: 1rem; padding: .6rem 1rem; border-bottom: 1px solid #ddd; }
+#error { grid-area: error; color: var(--bad); white-space: pre-wrap; padding: 0 1rem; }
+#status { color: var(--bad); }
+aside { grid-area: aside; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); min-height: 0; border-top: 1px solid #ddd; }
+aside section { overflow: auto; padding: 0 1rem; }
+main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#graph { flex: 1; min-height: 0; }
+#selection { padding: 0 1rem; min-height: 1.4em; }
+#player { padding: .6rem 1rem; border-top: 1px solid #ddd; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+h2 { font-size: .8rem; text-transform: uppercase; color: var(--muted); }
+ul { list-style: none; padding: 0; }
+li { padding: .4rem .5rem; border-radius: 6px; margin-bottom: .25rem; }
+.problem { border-left: 3px solid var(--bad); }
+.clickable { cursor: pointer; }
+.clickable:hover, li.active { background: #e8eefc; }
+.muted { color: var(--muted); }
+button { font: inherit; padding: .2rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
+button:disabled { opacity: .4; cursor: default; }
+.chip.active { background: var(--mark); border-color: var(--mark); color: var(--on-mark); }
+.vars { width: 100%; white-space: pre-wrap; font-family: ui-monospace, monospace; }
+#toggle-code { margin-left: auto; }
+#toggle-code[aria-pressed="true"] { background: #e8eefc; }
+#code { grid-area: code; overflow: auto; padding: .5rem 0; border-left: 1px solid #ddd; background: var(--panel); font: 12.5px/1.5 ui-monospace, monospace; }
+body.no-code { grid-template-columns: minmax(0, 1fr) 0; }
+body.no-code #code { display: none; }
+.line { display: flex; }
+.line .number { flex: none; width: 3.5em; padding-right: 1em; text-align: right; color: var(--muted); user-select: none; }
+.line .text { white-space: pre; padding-right: 1rem; }
+.keyword { color: #6f42c1; font-weight: 600; }
+.comment { color: #2e7d32; font-style: italic; }

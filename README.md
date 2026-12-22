@@ -1,0 +1,55 @@
+# spec-maker
+
+Design state machines together with an AI. You write the design in Alloy 6, the
+solver finds input sequences, and a browser view that the AI can drive shows them.
+
+## Build
+
+    ./build.sh
+
+This uses the JDK, sbt and Node.js in `.tools/` if present, otherwise those on your PATH.
+
+## Use with Claude Code
+
+Start `claude` in this folder and approve the `spec-maker` MCP server from `.mcp.json`.
+Ask it to check the model; the reply includes the view's address
+(normally http://127.0.0.1:4517/). The view shows the diagram next to the model's source,
+which follows your edits (the **Code** button hides it). Then try:
+
+- "How does a paid order get cancelled? Show me."
+- "What other ways can an order reach Cancelled?"
+- Click an arrow in the view and ask "should this be allowed?"
+
+To work on another model, ask the AI to open it, or change the path in `.mcp.json`.
+
+## Use without an AI
+
+    ./spec-maker.sh view  examples/order.als
+    ./spec-maker.sh check examples/order.als   # exit 1 if problems
+
+`spec-maker.sh` uses the JDK in `.tools/` if present, otherwise `java` on your PATH.
+
+Options: `--steps N` (trace length, default 10), `--scope N` (size bound for other
+signatures, default 3), `--port N` (default 4517). For the AI, add them to `args` in `.mcp.json`.
+
+## Writing a model
+
+See `examples/order.als`. spec-maker needs:
+
+- `abstract sig State` and `abstract sig Event`, each extended only by `one sig`s
+- `one sig Machine` with `var state: one State` and `var input: lone Event`;
+  no input means an idle step, which the facts must allow
+- optionally `sig Final in State`, for states where it is fine to stay
+- any other `var` fields of `Machine` are shown as data during playback
+
+`check` commands are treated as rules and `run` commands as example scenarios.
+
+## Limits
+
+- The diagram and `find_scenarios` search traces of up to `--steps` steps with
+  `--scope`. A state that needs a longer trace or more data is reported as not reached.
+- `check` and `run` commands use the bounds written on them; the view shows the
+  step limit next to each rule that holds.
+- Only transitions caused by an input are drawn. A change without one is reported.
+- One state machine per model.
+- Notes and highlights live in memory and are lost when the server stops.

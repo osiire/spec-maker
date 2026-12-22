@@ -1,0 +1,169 @@
+package specmaker
+
+import io.modelcontextprotocol.json.McpJsonDefaults
+import io.modelcontextprotocol.server.{McpServer, McpSyncServer}
+import io.modelcontextprotocol.server.transport.StdioServerTransportProvider
+import io.modelcontextprotocol.spec.McpSchema
+
+import java.io.{InputStream, OutputStream}
+import java.nio.file.Path
+import scala.jdk.CollectionConverters.*
+
+/** The tools through which the AI checks the model and drives the view. */
+object Mcp:
+  private val Instructions =
+    """spec-maker shows an Alloy 6 state machine to the user in a browser and verifies it.
+      |Edit the .als file with your normal file tools; it is re-analyzed when it changes.
+      |Model conventions: `abstract sig State` and `abstract sig Event` extended only by `one sig`s;
+      |`one sig Machine` with `var state: one State` and `var input: lone Event`;
+      |optional `sig Final in State` for states that may be terminal.
+      |After editing call check_model. To discuss a behaviour, show it with find_scenarios,
+      |show_scenario, highlight or annotate, and tell the user what to look at.
+      |Call get_view to learn what the user has selected. All searches are bounded in trace length.""".stripMargin
+
+  private def string(description: String) = ujson.Obj("type" -> "string", "description" -> description)
+  private def integer(description: String) = ujson.Obj("type" -> "integer", "description" -> description)
+  private def strings(description: String) =
+    ujson.Obj("type" -> "array", "items" -> ujson.Obj("type" -> "string"), "description" -> description)
+
+  private val transition = ujson.Obj(
+    "type" -> "object",
+    "properties" -> ujson.Obj("from" -> string("state"), "input" -> string("event"), "to" -> string("state")),
+    "required" -> ujson.Arr("from", "input", "to")
+  )
+
+  /** ujson to the plain Java collections the SDK takes as a schema. */
+  private def plain(value: ujson.Value): Object = value match
+    case ujson.Obj(fields) => fields.map((k, v) => k -> plain(v)).asJava
+    case ujson.Arr(items) => items.map(plain).asJava
+    case ujson.Str(s) => s
+    case ujson.Num(n) => Double.box(n)
+    case ujson.Bool(b) => Boolean.box(b)
+    case ujson.Null => null
+
+  private def edge(value: ujson.Value): Edge = Edge(value("from").str, value("input").str, value("to").str)
+
+  private def analysisReport(session: Session): Either[String, ujson.Value] =
+    session.refresh()
+    val view = session.view
+    view("error").strOpt match
+      case Some(error) => Left(error)
+      case None =>
+        val report = view("analysis").obj
+        report("scenarios") = view("scenarios")
+        report("url") = view("url")
+        Right(ujson.Obj(report))
+
+  private case class Tool(
+      name: String,
+      description: String,
+      properties: ujson.Obj,
+      required: Seq[String],
+      run: ujson.Obj => Either[String, ujson.Value]
+  )
+
+  private def tools(session: Session): Seq[Tool] = Seq(
+    Tool(
+      "check_model",
+      "Analyze the model: transitions, broken rules (check commands), dead ends, unreachable states, and example scenarios. Pass path to switch to another model file.",
+      ujson.Obj("path" -> string("optional .als file to open")),
+      Nil,
+      args =>
+        args.value.get("path").foreach(p => session.open(Path.of(p.str)))
+        analysisReport(session)
+    ),
+    Tool(
+      "find_scenarios",
+      "Ask the solver for input sequences satisfying an Alloy formula, e.g. `eventually Machine.state = Cancelled`. The first one is shown to the user.",
+      ujson.Obj("goal" -> string("Alloy 6 formula"), "count" -> integer("how many, 1 to 10, default 3")),
+      Seq("goal"),
+      args =>
+        val count = args.value.get("count").fold(3)(_.num.toInt).max(1).min(10)
+        session.find(args("goal").str, count).map(found => ujson.Arr.from(found.map(_.json)))
+    ),
+    Tool(
+      "show_scenario",
+      "Play a scenario in the user's browser.",
+      ujson.Obj("id" -> string("scenario id"), "step" -> integer("step to show, from 0")),
+      Seq("id"),
+      args => session.show(args("id").str, args.value.get("step").fold(0)(_.num.toInt)).map(_.json)
+    ),
+    Tool(
+      "highlight",
+      "Highlight states and transitions in the diagram, replacing any earlier highlight.",
+      ujson.Obj("states" -> strings("state names"), "transitions" -> ujson.Obj("type" -> "array", "items" -> transition)),
+      Nil,
+      args =>
+        val states = args.value.get("states").toVector.flatMap(_.arr.map(_.str))
+        val edges = args.value.get("transitions").toVector.flatMap(_.arr.map(edge))
+        session.highlight(states, edges).map(_ => ujson.Str("highlighted"))
+    ),
+    Tool(
+      "annotate",
+      "Pin a short note on a state or a transition in the user's diagram. Give either state or transition.",
+      ujson.Obj("text" -> string("the note"), "state" -> string("state name"), "transition" -> transition),
+      Seq("text"),
+      args =>
+        val note = Note(args.value.get("state").map(_.str), args.value.get("transition").map(edge), args("text").str)
+        if note.state.isDefined == note.edge.isDefined then Left("give exactly one of state or transition")
+        else session.annotate(note).map(_ => ujson.Str("noted"))
+    ),
+    Tool(
+      "clear_view",
+      "Remove highlights, notes and the shown scenario.",
+      ujson.Obj(),
+      Nil,
+      _ =>
+        session.clear()
+        Right(ujson.Str("cleared"))
+    ),
+    Tool(
+      "get_view",
+      "The browser URL, what the user has selected, the scenario and step on screen, and the notes.",
+      ujson.Obj(),
+      Nil,
+      _ =>
+        val view = session.view
+        Right(ujson.Obj.from(Seq("url", "model", "error", "selection", "shown", "notes").map(k => k -> view(k))))
+    )
+  )
+
+  def start(session: Session, in: InputStream, out: OutputStream): McpSyncServer =
+    val server = McpServer
+      .sync(StdioServerTransportProvider(McpJsonDefaults.getMapper, in, out))
+      .serverInfo("spec-maker", "0.1.0")
+      .instructions(Instructions)
+      .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
+
+    tools(session).foreach { tool =>
+      val schema = ujson.Obj(
+        "type" -> "object",
+        "properties" -> tool.properties,
+        "required" -> ujson.Arr.from(tool.required.map(ujson.Str(_)))
+      )
+      val declared = McpSchema.Tool
+        .builder(tool.name, plain(schema).asInstanceOf[java.util.Map[String, Object]])
+        .description(tool.description)
+        .build()
+      server.toolCall(declared, (_, request) =>
+        val result =
+          try tool.run(ujson.Obj.from(request.arguments.asScala.map((k, v) => k -> toJson(v))))
+          catch
+            case e @ (_: ujson.Value.InvalidData | _: NoSuchElementException) => Left(s"bad arguments: ${e.getMessage}")
+            case e: ModelError => Left(e.getMessage)
+        McpSchema.CallToolResult
+          .builder()
+          .addTextContent(result.fold(identity, _.render(indent = 1)))
+          .isError(result.isLeft)
+          .build()
+      )
+    }
+    server.build()
+
+  private def toJson(value: Any): ujson.Value = value match
+    case m: java.util.Map[?, ?] => ujson.Obj.from(m.asScala.map((k, v) => k.toString -> toJson(v)))
+    case l: java.util.List[?] => ujson.Arr.from(l.asScala.map(toJson))
+    case s: String => ujson.Str(s)
+    case n: java.lang.Number => ujson.Num(n.doubleValue)
+    case b: java.lang.Boolean => ujson.Bool(b)
+    case _ => ujson.Null

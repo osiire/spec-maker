@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>spec-maker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <strong>spec-maker</strong>
+    <span id="model" class="muted"></span>
+    <span id="bound" class="muted"></span>
+    <span id="status"></span>
+    <button id="toggle-code" aria-pressed="true">Code</button>
+  </header>
+  <div id="error"></div>
+  <main>
+    <div id="graph"></div>
+    <div id="selection" class="muted"></div>
+    <div id="player"></div>
+  </main>
+  <aside>
+    <section><h2>Problems</h2><ul id="problems"></ul></section>
+    <section><h2>Rules</h2><ul id="rules"></ul></section>
+    <section><h2>Scenarios</h2><ul id="scenarios"></ul></section>
+  </aside>
+  <section id="code" aria-label="Alloy source"></section>
+  <script src="app.js"></script>
+</body>
+</html>
