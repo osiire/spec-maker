@@ -7,15 +7,15 @@
 //   - optional `sig Final in State`: states where it is fine to stay forever
 
 abstract sig State {}
-one sig Created, Paid, Shipped, Delivered, Refunding, ManualRefund, Cancelled extends State {}
+one sig Created, Paid, Shipped, Delivered, Cancelled extends State {}
 sig Final in State {}
 fact finals { Final = Delivered + Cancelled }
 
 abstract sig Event {}
-one sig Pay, Ship, Deliver, Cancel, RefundOk, RefundFail, GiveUp, Settle extends Event {}
+one sig Pay, Ship, Deliver, Cancel extends Event {}
 
 abstract sig Money {}
-one sig NotCharged, Held, Returned extends Money {}
+one sig NotCharged, Held extends Money {}
 
 one sig Machine {
   var state: one State,
@@ -30,22 +30,11 @@ pred move[e: Event, from: set State, to: State] {
 pred pay     { move[Pay, Created, Paid]        and Machine.money' = Held }
 pred ship    { move[Ship, Paid, Shipped]       and Machine.money' = Machine.money }
 pred deliver { move[Deliver, Shipped, Delivered] and Machine.money' = Machine.money }
-// An unpaid order is cancelled at once. A paid one waits until the money is back,
-// because the refund can fail and be tried again.
-pred cancel {
-  (move[Cancel, Created, Cancelled] or move[Cancel, Paid, Refunding])
-  Machine.money' = Machine.money
-}
-pred refundOk   { move[RefundOk, Refunding, Cancelled]   and Machine.money' = Returned }
-pred refundFail { move[RefundFail, Refunding, Refunding] and Machine.money' = Machine.money }
-// Stop retrying and leave the refund to a person.
-pred giveUp     { move[GiveUp, Refunding, ManualRefund]  and Machine.money' = Machine.money }
-// A person has returned the money by hand.
-pred settle     { move[Settle, ManualRefund, Cancelled]  and Machine.money' = Returned }
+pred cancel  { move[Cancel, Created + Paid, Cancelled] and Machine.money' = Machine.money }
 pred idle    { no Machine.input and Machine.state' = Machine.state and Machine.money' = Machine.money }
 
 fact init { Machine.state = Created and Machine.money = NotCharged }
-fact behavior { always (pay or ship or deliver or cancel or refundOk or refundFail or giveUp or settle or idle) }
+fact behavior { always (pay or ship or deliver or cancel or idle) }
 
 // Scenarios to look at.
 run paidThenCancelled {

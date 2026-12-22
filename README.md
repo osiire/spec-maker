@@ -3,6 +3,8 @@
 Design state machines together with an AI. You write the design in Alloy 6, the
 solver finds input sequences, and a browser view that the AI can drive shows them.
 
+![The spec-maker view playing a counterexample on the order lifecycle: the state diagram, the rules and scenarios, and the Alloy source](docs/screenshot.jpg)
+
 ## Build
 
     ./build.sh
