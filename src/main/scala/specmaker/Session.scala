@@ -19,11 +19,11 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
   /** The imported files of the loaded model and what they contained. */
   private var imports = Map.empty[Path, String]
   private var loadedSource: Option[String] = None
-  private var analyzer: Option[Analyzer] = None
-  private var analysis: Option[Analysis] = None
+  private var analyzer: Option[Engine] = None
+  private var analysis: Option[Report] = None
   private var error: Option[String] = None
 
-  private val queries = mutable.LinkedHashMap[String, Scenario]()
+  private val queries = mutable.LinkedHashMap[String, Found]()
   private var queryCount = 0
   private var shown: Option[(String, Int)] = None
   private var highlightStates = Vector.empty[String]
@@ -81,7 +81,7 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
         loadedSource = Some(text)
         imports = Map.empty
         try
-          val next = Analyzer(file, text, steps, scope, (path, content) => imports += path -> content)
+          val next = Engine.load(file, text, steps, scope, (path, content) => imports += path -> content)
           analysis = Some(next.analyze())
           analyzer = Some(next)
           error = None
@@ -101,10 +101,10 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
       case _ => ()
   }
 
-  private def scenarios: Vector[Scenario] =
+  private def scenarios: Vector[Found] =
     analysis.toVector.flatMap(_.scenarios) ++ queries.values
 
-  private def scenario(id: String): Option[Scenario] = scenarios.find(_.id == id)
+  private def scenario(id: String): Option[Found] = scenarios.find(_.id == id)
 
   def view: ujson.Obj = synchronized {
     ujson.Obj(
@@ -126,7 +126,7 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
   }
 
   /** Right(scenarios) or Left(reason). */
-  def find(goal: String, count: Int): Either[String, Vector[Scenario]] = synchronized {
+  def find(goal: String, count: Int): Either[String, Vector[Found]] = synchronized {
     refresh()
     (error, analyzer) match
       case (Some(message), _) => Left(message)
@@ -144,18 +144,21 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
           case e @ (NonFatal(_) | _: StackOverflowError) => Left(s"the query failed: $e")
   }
 
-  def show(id: String, step: Int): Either[String, Scenario] = synchronized {
+  def show(id: String, step: Int): Either[String, Found] = synchronized {
     scenario(id) match
       case None => Left(s"no scenario $id; available: ${scenarios.map(_.id).mkString(", ")}")
       case Some(s) =>
-        shown = Some((id, step.max(0).min(s.steps.size - 1)))
+        shown = Some((id, step.max(0).min(s.length - 1)))
         publish()
         Right(s)
   }
 
   private def unknown(states: Seq[String], edges: Seq[Edge]): Option[String] =
-    val known = analysis.toVector.flatMap(_.states)
-    val knownEdges = analysis.toVector.flatMap(_.edges)
+    val machine = analysis.collect { case a: Analysis => a }
+    // Objects of other models can be highlighted and annotated like states.
+    val objects = scenarios.collect { case s: ObjectScenario => s.instances.flatMap(_.nodes.map(_.id)) }.flatten
+    val known = machine.toVector.flatMap(_.states) ++ objects
+    val knownEdges = machine.toVector.flatMap(_.edges)
     val bad = states.filterNot(known.contains) ++
       edges.filterNot(knownEdges.contains).map(e => s"${e.from} -${e.input}-> ${e.to}")
     Option.when(bad.nonEmpty)(s"not in the diagram: ${bad.mkString(", ")}")

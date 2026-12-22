@@ -14,7 +14,10 @@ object Mcp:
   private val Instructions =
     """spec-maker shows an Alloy 6 state machine to the user in a browser and verifies it.
       |Edit the .als file with your normal file tools; it is re-analyzed when it changes.
-      |Model conventions: `abstract sig State` and `abstract sig Event` extended only by `one sig`s;
+      |Any model can be opened: its check and run commands are executed and their instances shown.
+      |A model with `sig Machine` is shown as a state diagram instead. For other models, highlight
+      |and annotate take object ids in place of state names.
+      |State machine conventions: `abstract sig State` and `abstract sig Event` extended only by `one sig`s;
       |`one sig Machine` with `var state: one State` and `var input: lone Event`;
       |optional `sig Final in State` for states that may be terminal.
       |After editing call check_model. To discuss a behaviour, show it with find_scenarios,
@@ -65,7 +68,7 @@ object Mcp:
   private def tools(session: Session): Seq[Tool] = Seq(
     Tool(
       "check_model",
-      "Analyze the model: transitions, broken rules (check commands), dead ends, unreachable states, and example scenarios. Pass path to switch to another model file.",
+      "Analyze the model: broken rules (check commands) and example scenarios, plus transitions, dead ends and unreachable states for a state machine. Pass path to switch to another model file.",
       ujson.Obj("path" -> string("optional .als file to open")),
       Nil,
       args =>
@@ -91,7 +94,7 @@ object Mcp:
     Tool(
       "highlight",
       "Highlight states and transitions in the diagram, replacing any earlier highlight.",
-      ujson.Obj("states" -> strings("state names"), "transitions" -> ujson.Obj("type" -> "array", "items" -> transition)),
+      ujson.Obj("states" -> strings("state names, or object ids"), "transitions" -> ujson.Obj("type" -> "array", "items" -> transition)),
       Nil,
       args =>
         val states = args.value.get("states").toVector.flatMap(_.arr.map(_.str))

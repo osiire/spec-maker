@@ -1,6 +1,6 @@
 import cytoscape, { type ElementDefinition } from "cytoscape";
 import dagre from "cytoscape-dagre";
-import type { Edge, Scenario, Selection, View } from "./types";
+import type { Edge, Instance, ObjectScenario, Scenario, Selection, View } from "./types";
 
 cytoscape.use(dagre);
 
@@ -22,6 +22,12 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className 
 }
 
 const edgeId = (e: Edge) => `${e.from}|${e.input}|${e.to}`;
+
+// Marks starting with "=" name witnesses; the others are subset signatures.
+const isWitness = (mark: string) => mark.startsWith("=");
+
+const linkId = (l: Instance["links"][number]) => `link|${l.from}|${l.label}|${l.to}`;
+
 
 const colour = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -59,6 +65,8 @@ const graph = cytoscape({
         "edge-distances": "intersection",
       },
     },
+    { selector: "node.witness", style: { "border-color": colour("--mark"), "border-width": 4, height: 58 } },
+    { selector: ".absent", style: { display: "none" } },
     { selector: ".highlight", style: { "border-color": colour("--mark"), "line-color": colour("--mark"), "target-arrow-color": colour("--mark"), width: 4 } },
     { selector: "node.highlight", style: { "border-width": 5, width: 120 } },
     { selector: ".current", style: { "background-color": colour("--mark"), "line-color": colour("--mark"), "target-arrow-color": colour("--mark"), color: colour("--on-mark") } },
@@ -78,8 +86,14 @@ function select(selection: Selection): void {
   renderSelection();
 }
 
-graph.on("tap", "node", (event) => select({ kind: "state", state: event.target.id() }));
+const isObjects = () => view?.analysis?.type === "objects";
+
+graph.on("tap", "node", (event) => {
+  const id: string = event.target.id();
+  select(isObjects() ? { kind: "object", object: id } : { kind: "state", state: id });
+});
 graph.on("tap", "edge", (event) => {
+  if (isObjects()) return;
   const { from, input, to } = event.target.data();
   select({ kind: "edge", from, input, to });
 });
@@ -87,7 +101,41 @@ graph.on("tap", (event) => {
   if (event.target === graph) select(null);
 });
 
-const shownScenario = (): Scenario | undefined => view?.scenarios.find((s) => s.id === view?.shown?.id);
+const shownScenario = (): Scenario | undefined => {
+  const s = view?.scenarios.find((x) => x.id === view?.shown?.id);
+  return s && "steps" in s ? s : undefined;
+};
+
+/** The object scenario being played, else the first counterexample or example. */
+function playing(current: View): { scenario: ObjectScenario; step: number } | undefined {
+  const all = current.scenarios.filter((s): s is ObjectScenario => "instances" in s);
+  const chosen = all.find((s) => s.id === current.shown?.id);
+  const scenario = chosen ?? all.find((s) => s.kind === "counterexample") ?? all[0];
+  return scenario && { scenario, step: chosen ? (current.shown?.step ?? 0) : 0 };
+}
+
+/** Every object and link of any step, so that one layout serves the whole trace. */
+function allElements(instances: Instance[]): ElementDefinition[] {
+  const nodes = new Set(instances.flatMap((i) => i.nodes).map((n) => n.id));
+  const links = new Map(instances.flatMap((i) => i.links).map((l) => [linkId(l), l]));
+  return [
+    ...[...nodes].map((id): ElementDefinition => ({ group: "nodes", data: { id, label: id } })),
+    ...[...links].map(([id, l]): ElementDefinition => ({
+      group: "edges",
+      data: { id, source: l.from, target: l.to, label: l.label },
+    })),
+  ];
+}
+
+function layout(): void {
+  const options = { name: "dagre", rankDir: "LR", nodeSep: 50, edgeSep: 40, rankSep: 110, useDagreEdgeControlPoints: true };
+  graph.layout(options as cytoscape.LayoutOptions).run();
+  // A link back to the same object keeps its loop shape.
+  graph.edges().filter((e) => !e.isLoop()).addClass("routed");
+  graph.fit(undefined, 30);
+}
+
+
 
 function show(id: string, step: number): void {
   if (!view) return;
@@ -99,11 +147,17 @@ function show(id: string, step: number): void {
 /** Redraws only when states or transitions change, so the layout stays put. */
 function renderGraph(current: View): void {
   const a = current.analysis;
-  const signature = JSON.stringify(a && [a.states, a.initial, a.finals, a.edges]);
+  // Objects are laid out once per scenario, so that they stay put between steps.
+  const instances = a?.type === "objects" ? playing(current)?.scenario.instances : undefined;
+  const signature = JSON.stringify(a?.type === "machine" ? [a.states, a.initial, a.finals, a.edges] : (instances ?? null));
   if (signature === drawn) return;
   drawn = signature;
   graph.elements().remove();
-  if (!a) return;
+  if (instances) {
+    graph.add(allElements(instances));
+    layout();
+  }
+  if (a?.type !== "machine") return;
   const reached = new Set([...a.initial, ...a.edges.flatMap((e) => [e.from, e.to])]);
   const nodes: ElementDefinition[] = a.states.map((s) => ({
     group: "nodes",
@@ -117,14 +171,34 @@ function renderGraph(current: View): void {
     data: { id: edgeId(e), source: e.from, target: e.to, label: e.input, ...e },
   }));
   graph.add([...nodes, ...edges]);
-  const options = { name: "dagre", rankDir: "LR", nodeSep: 50, edgeSep: 40, rankSep: 110, useDagreEdgeControlPoints: true };
-  graph.layout(options as cytoscape.LayoutOptions).run();
-  // A transition back to the same state keeps its loop shape.
-  graph.edges().filter((e) => !e.isLoop()).addClass("routed");
-  graph.fit(undefined, 30);
+  layout();
+}
+
+/** Shows the objects and links of the current step, with highlights and notes. */
+function renderObjects(current: View): void {
+  const shown = playing(current);
+  const instance = shown?.scenario.instances[shown.step];
+  if (!instance) return;
+  const links = new Set(instance.links.map(linkId));
+  graph.batch(() => {
+    graph.edges().forEach((edge) => void edge.toggleClass("absent", !links.has(edge.id())));
+    graph.nodes().forEach((node) => {
+      const present = instance.nodes.find((n) => n.id === node.id());
+      const marks = present?.marks ?? [];
+      const notes = current.notes.filter((n) => n.state === node.id()).map((n) => n.text);
+      node.data("label", [node.id(), ...marks, ...notes].join("\n"));
+      node.toggleClass("absent", !present);
+      node.toggleClass("witness", marks.some(isWitness));
+      node.toggleClass("highlight", current.highlight.states.includes(node.id()));
+    });
+  });
 }
 
 function renderMarks(current: View): void {
+  if (current.analysis?.type !== "machine") {
+    renderObjects(current);
+    return;
+  }
   graph.batch(() => {
     graph.elements().removeClass("highlight current");
     current.highlight.states.forEach((s) => graph.getElementById(s).addClass("highlight"));
@@ -164,17 +238,22 @@ function renderLists(current: View): void {
   });
   byId("rules").replaceChildren(
     ...(current.analysis?.rules ?? []).map((r) => {
-      const verdict = r.holds ? `holds up to ${r.steps} steps` : "broken";
+      const verdict = r.holds ? `holds (checked ${r.bound})` : "broken";
       return el("li", `${r.name}: ${verdict}`, r.holds ? "" : "problem");
     }),
   );
-  byId("problems").replaceChildren(...(problems.length ? problems : [el("li", "None found", "muted")]));
+  const none = current.analysis ? "None found" : "Not checked";
+  byId("problems").replaceChildren(...(problems.length ? problems : [el("li", none, "muted")]));
 
   byId("scenarios").replaceChildren(
     ...current.scenarios.map((s) => {
       const item = el("li", "", "clickable");
       if (s.id === current.shown?.id) item.classList.add("active");
-      item.append(el("strong", s.title), el("div", s.steps.flatMap((x) => x.input ?? []).join(" → ") || "no input", "muted"));
+      const summary =
+        "steps" in s
+          ? s.steps.flatMap((x) => x.input ?? []).join(" → ") || "no input"
+          : (s.instances[0]?.nodes.flatMap((n) => n.marks.filter(isWitness).map((m) => `${n.id} ${m}`)).join(", ") ?? "");
+      item.append(el("strong", s.title), el("div", summary, "muted"));
       item.onclick = () => show(s.id, 0);
       return item;
     }),
@@ -230,6 +309,10 @@ byId("toggle-code").onclick = (event) => {
 
 function renderPlayer(current: View): void {
   const player = byId("player");
+  if (current.analysis?.type === "objects") {
+    renderObjectPlayer(current, player);
+    return;
+  }
   const scenario = shownScenario();
   if (!scenario || !current.shown) {
     player.replaceChildren(el("span", "Choose a problem or scenario to play it.", "muted"));
@@ -260,9 +343,34 @@ function renderPlayer(current: View): void {
   );
 }
 
+function renderObjectPlayer(current: View, player: HTMLElement): void {
+  const shown = playing(current);
+  if (!shown) {
+    player.replaceChildren(el("span", "No instance to show.", "muted"));
+    return;
+  }
+  const { scenario, step } = shown;
+  const parts: HTMLElement[] = [el("strong", scenario.title)];
+  if (scenario.instances.length > 1) {
+    scenario.instances.forEach((_, i) => {
+      const chip = el("button", `Step ${i}`, i === step ? "chip active" : "chip");
+      chip.onclick = () => show(scenario.id, i);
+      parts.push(chip);
+    });
+    if (scenario.loopsTo !== null) parts.push(el("span", `(then back to step ${scenario.loopsTo})`, "muted"));
+  }
+  player.replaceChildren(...parts);
+}
+
 function renderSelection(): void {
   const s = view?.selection;
-  const text = !s ? "" : s.kind === "state" ? `Selected state ${s.state}` : `Selected ${s.from} — ${s.input} → ${s.to}`;
+  const text = !s
+    ? ""
+    : s.kind === "state"
+      ? `Selected state ${s.state}`
+      : s.kind === "object"
+        ? `Selected ${s.object}`
+        : `Selected ${s.from} — ${s.input} → ${s.to}`;
   byId("selection").textContent = text;
 }
 
@@ -270,7 +378,8 @@ function render(): void {
   if (!view) return;
   byId("model").textContent = view.model;
   const a = view.analysis;
-  byId("bound").textContent = a ? `Diagram searched up to ${a.steps} steps, scope ${a.scope ?? "default"}` : "";
+  byId("bound").textContent =
+    a?.type === "machine" ? `Diagram searched up to ${a.steps} steps, scope ${a.scope ?? "default"}` : a ? "Object view" : "";
   byId("error").textContent = view.error ? view.error + (view.analysis ? "\n(showing the last version that worked)" : "") : "";
   renderCode(view);
   renderGraph(view);

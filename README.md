@@ -36,7 +36,12 @@ signatures, default 3), `--port N` (default 4517). For the AI, add them to `args
 
 ## Writing a model
 
-See `examples/order.als`. spec-maker needs:
+Any Alloy 6 model can be opened. Its `check` and `run` commands are executed, and
+each instance or counterexample is drawn as objects and links, with the objects that
+satisfy the command or break the rule marked. See `examples/order_authz.als`.
+
+A model with `sig Machine` is shown as a state diagram instead. See `examples/order.als`.
+It needs:
 
 - `abstract sig State` and `abstract sig Event`, each extended only by `one sig`s
 - `one sig Machine` with `var state: one State` and `var input: lone Event`;

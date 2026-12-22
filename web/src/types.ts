@@ -6,12 +6,26 @@ export interface Step {
   vars: Record<string, string>;
 }
 
-export interface Scenario {
+interface Found {
   id: string;
   title: string;
   kind: "counterexample" | "example" | "query";
-  steps: Step[];
   loopsTo: number | null;
+}
+
+/** A trace of a state machine. */
+export interface Scenario extends Found {
+  steps: Step[];
+}
+
+export interface Instance {
+  nodes: { id: string; sig: string; marks: string[] }[];
+  links: { from: string; to: string; label: string }[];
+}
+
+/** An instance of any other model, one per step if it changes over time. */
+export interface ObjectScenario extends Found {
+  instances: Instance[];
 }
 
 export interface Edge {
@@ -29,10 +43,17 @@ export interface Problem {
 export interface Rule {
   name: string;
   holds: boolean;
-  steps: number;
+  bound: string;
+}
+
+export interface ObjectAnalysis {
+  type: "objects";
+  rules: Rule[];
+  problems: Problem[];
 }
 
 export interface Analysis {
+  type: "machine";
   states: string[];
   events: string[];
   initial: string[];
@@ -50,14 +71,18 @@ export interface Note {
   text: string;
 }
 
-export type Selection = { kind: "state"; state: string } | ({ kind: "edge" } & Edge) | null;
+export type Selection =
+  | { kind: "state"; state: string }
+  | ({ kind: "edge" } & Edge)
+  | { kind: "object"; object: string }
+  | null;
 
 export interface View {
   model: string;
   source: string | null;
   error: string | null;
-  analysis: Analysis | null;
-  scenarios: Scenario[];
+  analysis: Analysis | ObjectAnalysis | null;
+  scenarios: (Scenario | ObjectScenario)[];
   shown: { id: string; step: number } | null;
   highlight: { states: string[]; edges: Edge[] };
   notes: Note[];

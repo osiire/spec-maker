@@ -1,16 +1,11 @@
 package specmaker
 
-import edu.mit.csail.sdg.alloy4.A4Reporter
-import edu.mit.csail.sdg.ast.{Command, Sig}
-import edu.mit.csail.sdg.parser.{CompModule, CompUtil}
-import edu.mit.csail.sdg.translator.{A4Options, A4Solution, TranslateAlloyToKodkod}
+import edu.mit.csail.sdg.ast.Sig
+import edu.mit.csail.sdg.translator.A4Solution
 
-import java.nio.file.{Files, Path}
+import java.nio.file.Path
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
-
-/** A model that parses but does not follow the conventions spec-maker needs. */
-class ModelError(message: String) extends RuntimeException(message)
 
 /** Answers questions about one snapshot of an Alloy state machine model.
   *
@@ -22,28 +17,15 @@ class ModelError(message: String) extends RuntimeException(message)
   */
 class Analyzer(
     file: Path,
-    val source: String,
+    source: String,
     steps: Int,
     scope: Option[Int] = None,
     imported: (Path, String) => Unit = (_, _) => ()
-):
-  private val QueryName = "sm__query"
+) extends AlloyFile(file, source, imported)
+    with Engine:
   private val DefaultSteps = 10
   private val MaxEdges = 500
   private val MaxAttempts = 200
-
-  private val mainPath = file.toAbsolutePath.toString
-  /** File contents as first read, so that later queries see the same snapshot. */
-  private val files = java.util.HashMap[String, String]()
-  files.put(mainPath, source)
-
-  private val world =
-    try CompUtil.parseEverything_fromFile(A4Reporter.NOP, files, mainPath)
-    finally
-      files.asScala.foreach { (name, content) =>
-        val path = Path.of(name)
-        if name != mainPath && Files.isRegularFile(path) then imported(path, content)
-      }
 
   private val machine = sig(world.getAllReachableSigs.asScala, "Machine")
     .getOrElse(throw ModelError("the model needs `one sig Machine`"))
@@ -52,11 +34,6 @@ class Analyzer(
 
   val states: Vector[String] = members("State")
   val events: Vector[String] = members("Event")
-
-  private def parse(extra: String): CompModule =
-    val loaded = java.util.HashMap[String, String](files)
-    loaded.put(mainPath, source + extra)
-    CompUtil.parseEverything_fromFile(A4Reporter.NOP, loaded, mainPath)
 
   private def short(name: String): String = name.stripPrefix("this/").stripSuffix("$0")
 
@@ -80,17 +57,8 @@ class Analyzer(
     if children.isEmpty then throw ModelError(s"no `one sig` extends $parent")
     children.map(s => short(s.label))
 
-  private def execute(module: CompModule, command: Command): A4Solution =
-    TranslateAlloyToKodkod.execute_command(A4Reporter.NOP, module.getAllReachableSigs, command, A4Options())
-
   private def solve(formula: String): A4Solution =
-    val bound = scope.fold(s"for $steps steps")(n => s"for $n but $steps steps")
-    // The formula gets its own lines so that a comment in it cannot swallow the braces.
-    val module = parse(s"\n$QueryName: run {\n$formula\n} $bound\n")
-    val command = module.getAllCommands.asScala
-      .find(_.label == QueryName)
-      .getOrElse(throw ModelError("could not build the query"))
-    execute(module, command)
+    query(formula, scope.fold(s"for $steps steps")(n => s"for $n but $steps steps"))
 
   /** The values of `Machine.name` at step `i`. Each solution has its own sig objects.
     * A field with several columns gives one `a->b` entry per tuple.
@@ -230,7 +198,7 @@ class Analyzer(
       val name = command.label
       val bound = if command.maxprefix > 0 then command.maxprefix else DefaultSteps
       if command.check then
-        rules += Rule(name, !solution.satisfiable, bound)
+        rules += Rule(name, !solution.satisfiable, s"$bound steps")
         if solution.satisfiable then
           val id = s"check-$name"
           scenarios += scenario(id, s"Counterexample to $name", "counterexample", solution)

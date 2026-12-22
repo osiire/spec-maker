@@ -64,7 +64,7 @@ class AnalyzerSuite extends munit.FunSuite:
   test("reports the bound each rule was checked at") {
     val source = order.replace("check cancelledOrderHoldsNoMoney for 10 steps", "check cancelledOrderHoldsNoMoney for 2 steps")
     val analysis = Analyzer(file, source, 10).analyze()
-    assertEquals(analysis.rules, Vector(Rule("cancelledOrderHoldsNoMoney", true, 2)))
+    assertEquals(analysis.rules, Vector(Rule("cancelledOrderHoldsNoMoney", true, "2 steps")))
   }
 
   test("says which bound a state was not reached within") {
