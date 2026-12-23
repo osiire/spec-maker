@@ -21,7 +21,7 @@ object Mcp:
       |`sig Visit` (`at`, `has`, `took`) is shown as a flow: the paths each input takes; see
       |examples/order_flow.als.
       |A model with `one sig Request` (`relation`, `roles`, `action`, `state`), `sig Grant` (`when`) and
-      |`one sig Decision` (`by`) is shown as a permission matrix; see examples/order_authz.als.
+      |`one sig Decision` (`by`) is shown as an authorization matrix; see examples/order_authz.als.
       |A model with `one sig Input`, `sig Rule` (`when`, `then`) and `one sig Decision` (`by`) is shown as
       |a decision table; see examples/shipping_decision.als.
       |For models other than state machines, highlight and annotate take step, grant, rule or object ids
@@ -95,7 +95,7 @@ object Mcp:
   private def tools(session: Session): Seq[Tool] = Seq(
     Tool(
       "check_model",
-      "Analyze the model: broken rules (check commands) and example scenarios, plus transitions, dead ends and unreachable states for a state machine. For a flow, decision table or permission policy, only up to 20 cases with something wrong are listed; test_data gives all of them. Pass path to switch to another model file.",
+      "Analyze the model: broken rules (check commands) and example scenarios, plus transitions, dead ends and unreachable states for a state machine. For a flow, decision table or authorization policy, only up to 20 cases with something wrong are listed; test_data gives all of them. Pass path to switch to another model file.",
       ujson.Obj("path" -> string("optional .als file to open")),
       Nil,
       args =>
@@ -134,7 +134,7 @@ object Mcp:
         |State machine, input sequences: `eventually Machine.state = Cancelled`.
         |Flow, paths: `Input.amount = High and #{v: Visit | v.at = Fix} = 1`.
         |Decision table, inputs: `Input.total = Large and Free not in Decision.by.then`.
-        |Permission matrix, requests: `some Decision.by and Request.action = Refund`.""".stripMargin,
+        |Authorization, requests: `some Decision.by and Request.action = Refund`.""".stripMargin,
       ujson.Obj("goal" -> string("Alloy 6 formula"), "count" -> integer("how many, 1 to 10, default 3")),
       Seq("goal"),
       args =>

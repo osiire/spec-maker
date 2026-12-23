@@ -1,6 +1,6 @@
 # spec-maker
 
-Design behaviour, flows, decisions and permissions together with an AI. You write the design in
+Design behaviour, flows, decisions and authorization together with an AI. You write the design in
 Alloy 6, the solver finds the cases, and a browser view that the AI can drive shows them.
 See [Supported models](#supported-models).
 
@@ -47,7 +47,7 @@ signatures, default 3), `--port N` (default 4517). For the AI, add them to `args
 | [State machine](#state-machine) | Which inputs lead to which state? | State diagram | Yes | `examples/order.als` |
 | [Flow](#flow) | By what path is an input with these properties handled? | Flow diagram | Yes | `examples/order_flow.als` |
 | [Decision table](#decision-table) | What is decided for an input with these properties? | Table | Yes | `examples/shipping_decision.als` |
-| [Permissions](#permissions) | Who may do what, and in which state? | Matrix | Yes | `examples/order_authz.als` |
+| [Authorization](#authorization) | Who may do what, and in which state? | Matrix | Yes | `examples/order_authz.als` |
 | [Any other model](#any-other-model) | What satisfies it, and what breaks its rules? | Objects and links | No | `src/test/fixtures/order_authz.als` |
 
 The kind is chosen from the signatures the model declares. In all of them `check` commands
@@ -99,7 +99,7 @@ The table has one row for each input: its properties, then what is decided, in c
 different colors. Choosing a row shows the rules that decide it. It reports broken rules, inputs no rule matches,
 inputs left without one of the outcomes, rules that disagree and rules that never apply.
 
-### Permissions
+### Authorization
 
 Chosen when the model has `sig Grant` and `sig Request`. It needs:
 
@@ -135,7 +135,7 @@ ambiguity puts its expected result in doubt: confirm it before writing it as a t
 - State machine: input sequences that together take every transition, and for each state
   the inputs it does not accept. The transition taken to break a rule is the last one of
   its counterexample.
-- Permissions: every request, with whether it is allowed.
+- Authorization: every request, with whether it is allowed.
 - Decision table: every input, with what is decided and by which rules.
 - Flow: every path of every input, with what its steps decide.
 
@@ -150,7 +150,7 @@ State machines:
 - Only transitions caused by an input are drawn. A change without one is reported.
 - One state machine per model.
 
-Flows, decision tables and permissions:
+Flows, decision tables and authorization:
 
 - Up to 2000 paths, inputs or requests are listed.
 - A condition says what an input or request has, not what it lacks.

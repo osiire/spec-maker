@@ -41,7 +41,7 @@ function fixedRows(a: AuthzAnalysis): Who[] {
   ];
 }
 
-/** The permission matrix, with one more row for the combination the user picked. */
+/** The authorization matrix, with one more row for the combination the user picked. */
 export function renderMatrix(
   view: View,
   a: AuthzAnalysis,

@@ -22,10 +22,10 @@ trait Engine:
 
   /** Tests for an implementation of the model, from the `report` this engine made. */
   def testData(report: Report): Either[String, TestData] =
-    Left("test data is made for state machines, flows, decision tables and permission policies only")
+    Left("test data is made for state machines, flows, decision tables and authorization policies only")
 
 object Engine:
-  /** `sig Grant` a permission matrix, `sig Visit` a flow diagram, `sig Rule` a decision table, `sig Machine` a state machine; any other model is shown as objects. */
+  /** `sig Grant` an authorization matrix, `sig Visit` a flow diagram, `sig Rule` a decision table, `sig Machine` a state machine; any other model is shown as objects. */
   def load(file: Path, source: String, steps: Int, scope: Option[Int], imported: (Path, String) => Unit): Engine =
     val model = AlloyFile(file, source, imported)
     if model.hasSig("Grant") && model.hasSig("Request") then AuthzAnalyzer(file, source, scope, imported)

@@ -98,7 +98,7 @@ function select(selection: Selection): void {
 
 const isMachine = () => view?.analysis?.type === "machine";
 
-// The permission matrix: the combination of roles being tried, and the cell being looked at.
+// The authorization matrix: the combination of roles being tried, and the cell being looked at.
 let combination: Who = { relation: "Other", roles: [] };
 let chosenCell: Cell | null = null;
 let followed: string | null = null;
@@ -640,7 +640,7 @@ function render(): void {
       : a?.type === "flow"
         ? `Flow: ${flowCases(view).length} paths`
         : a?.type === "authz"
-          ? `Permissions, ${accessCases(view).filter((c) => c.kind === "case").length} requests checked`
+          ? `Authorization, ${accessCases(view).filter((c) => c.kind === "case").length} requests checked`
           : a
           ? "Object view"
           : "";
