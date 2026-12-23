@@ -43,20 +43,26 @@ export interface Problem {
 export interface Arrow {
   from: string;
   to: string;
+  when: string;
 }
 
-/** A run of a process flow. */
-export interface FlowScenario extends Found {
-  frames: { ran: string | null; tokens: Arrow[] }[];
+/** One input and the arrows that handle it. */
+export interface RouteCase {
+  id: string;
+  title: string;
+  kind: "case" | "query";
+  values: { property: string; value: string }[];
+  arrows: Arrow[];
+  issues: string[];
 }
 
-export interface FlowAnalysis {
-  type: "flow";
+export interface RoutingAnalysis {
+  type: "routing";
   steps: { id: string; kind: string }[];
   arrows: Arrow[];
+  properties: string[];
   rules: Rule[];
   problems: Problem[];
-  states: number;
 }
 
 export interface Rule {
@@ -100,8 +106,8 @@ export interface View {
   model: string;
   source: string | null;
   error: string | null;
-  analysis: Analysis | ObjectAnalysis | FlowAnalysis | null;
-  scenarios: (Scenario | ObjectScenario | FlowScenario)[];
+  analysis: Analysis | ObjectAnalysis | RoutingAnalysis | null;
+  scenarios: (Scenario | ObjectScenario | RouteCase)[];
   shown: { id: string; step: number } | null;
   highlight: { states: string[]; edges: Edge[] };
   notes: Note[];

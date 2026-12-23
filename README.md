@@ -40,11 +40,14 @@ Any Alloy 6 model can be opened. Its `check` and `run` commands are executed, an
 each instance or counterexample is drawn as objects and links, with the objects that
 satisfy the command or break the rule marked. See `examples/order_authz.als`.
 
-A model with `sig Step` and `sig Process` is shown as a process flow: steps and arrows,
-with the places where work is waiting highlighted during playback. It reports where the
-flow can get stuck and which steps never run. Copy the "How work moves" part of
-`examples/order_flow.als`, which needs `Arrow` (`from`, `to`), `token`, `ran` and `pred moves`.
-Stuck work and unused steps are checked over every reachable state.
+A model with `sig Step` and `sig Route` shows how data is routed: which path handles an input
+with which properties. Every input the facts allow is listed; choosing one highlights its
+path, and choosing a box or arrow lists the inputs that pass it. It reports inputs no arrow
+takes, inputs two arrows take, arrows no input takes, and broken `check` rules. It needs
+`one sig Input` with a field per property, `Arrow` (`from`, `to`, `when`) and
+`one sig Route` (`used`); see `examples/order_routing.als`.
+
+Drag the line beside the code to resize the two panels (double-click to reset).
 
 A model with `sig Machine` is shown as a state diagram. See `examples/order.als`.
 It needs:

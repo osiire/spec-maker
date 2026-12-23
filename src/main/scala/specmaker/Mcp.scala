@@ -16,8 +16,8 @@ object Mcp:
       |Edit the .als file with your normal file tools; it is re-analyzed when it changes.
       |Any model can be opened: its check and run commands are executed and their instances shown.
       |A model with `sig Machine` is shown as a state diagram instead. A model with `sig Step`,
-      |`sig Arrow` (fields `from`, `to`), `one sig Process` (fields `var token: set Arrow`,
-      |`var ran: lone Step`) and `pred moves[s, now, later]` is shown as a process flow; see examples/order_flow.als.
+      |`sig Arrow` (fields `from`, `to`, `when`), `one sig Input` (a field per property) and `one sig Route`
+      |(`used: set Arrow`) shows which path handles each input; see examples/order_routing.als.
       |For models other than state machines, highlight and annotate take step or object ids
       |in place of state names.
       |State machine conventions: `abstract sig State` and `abstract sig Event` extended only by `one sig`s;

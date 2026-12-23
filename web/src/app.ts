@@ -1,6 +1,6 @@
 import cytoscape, { type ElementDefinition } from "cytoscape";
 import dagre from "cytoscape-dagre";
-import type { Arrow, Edge, FlowScenario, Instance, ObjectScenario, Scenario, Selection, View } from "./types";
+import type { Arrow, Edge, Instance, ObjectScenario, RouteCase, Scenario, Selection, View } from "./types";
 
 cytoscape.use(dagre);
 
@@ -51,7 +51,7 @@ const graph = cytoscape({
       style: {
         label: "data(label)", "curve-style": "bezier", "target-arrow-shape": "triangle", width: 1.5,
         "line-color": colour("--line"), "target-arrow-color": colour("--line"), color: colour("--text"),
-        "font-size": 12, "text-background-color": colour("--bg"), "text-background-opacity": 1,
+        "font-size": 12, "text-wrap": "wrap", "text-background-color": colour("--bg"), "text-background-opacity": 1,
         "control-point-step-size": 60,
       },
     },
@@ -67,12 +67,9 @@ const graph = cytoscape({
     },
     { selector: "node.witness", style: { "border-color": colour("--mark"), "border-width": 4, height: 58 } },
     { selector: ".absent", style: { display: "none" } },
-    // Process flow: the shape tells the kind of step.
-    { selector: "node.Choice", style: { shape: "diamond", height: 70, width: 140 } },
-    { selector: "node.Fork, node.Join", style: { shape: "hexagon", "border-width": 4 } },
-    { selector: "node.Start", style: { shape: "ellipse", width: 80 } },
-    { selector: "node.End", style: { shape: "ellipse", "border-style": "double", "border-width": 6 } },
-    { selector: "node.waiting", style: { "border-color": colour("--mark"), "border-width": 5 } },
+    // Routing: the shape tells the kind of step.
+    { selector: "node.Start", style: { shape: "ellipse", width: 100 } },
+    { selector: "node.End", style: { shape: "round-rectangle", "border-style": "double", "border-width": 6, width: 150 } },
     { selector: ".highlight", style: { "border-color": colour("--mark"), "line-color": colour("--mark"), "target-arrow-color": colour("--mark"), width: 4 } },
     { selector: "node.highlight", style: { "border-width": 5, width: 120 } },
     { selector: ".current", style: { "background-color": colour("--mark"), "line-color": colour("--mark"), "target-arrow-color": colour("--mark"), color: colour("--on-mark") } },
@@ -97,14 +94,19 @@ const isMachine = () => view?.analysis?.type === "machine";
 graph.on("tap", "node", (event) => {
   const id: string = event.target.id();
   select(isMachine() ? { kind: "state", state: id } : { kind: "object", object: id });
+  if (view?.analysis?.type === "routing") render();
 });
 graph.on("tap", "edge", (event) => {
-  if (!isMachine()) return;
+  const type = view?.analysis?.type;
+  if (type !== "machine" && type !== "routing") return;
   const { from, input, to } = event.target.data();
   select({ kind: "edge", from, input, to });
+  if (type === "routing") render();
 });
 graph.on("tap", (event) => {
-  if (event.target === graph) select(null);
+  if (event.target !== graph) return;
+  select(null);
+  if (view?.analysis?.type === "routing") render();
 });
 
 const shownScenario = (): Scenario | undefined => {
@@ -112,12 +114,23 @@ const shownScenario = (): Scenario | undefined => {
   return s && "steps" in s ? s : undefined;
 };
 
-const arrowId = (a: Arrow) => `${a.from}|${a.to}`;
+const arrowId = (a: Arrow) => `${a.from}|${a.when}|${a.to}`;
 
-/** The flow run being played. */
-function flowRun(current: View): FlowScenario | undefined {
-  const s = current.scenarios.find((x) => x.id === current.shown?.id);
-  return s && "frames" in s ? s : undefined;
+const routeCases = (current: View): RouteCase[] => current.scenarios.filter((s): s is RouteCase => "values" in s);
+
+const shownCase = (current: View): RouteCase | undefined => routeCases(current).find((c) => c.id === current.shown?.id);
+
+/** The inputs that pass through the selected box or arrow; all of them if nothing is selected. */
+function passing(current: View): RouteCase[] {
+  const s = current.selection;
+  const starts = current.analysis?.type === "routing" ? current.analysis.steps.filter((x) => x.kind === "Start") : [];
+  return routeCases(current).filter((c) =>
+    s?.kind === "object"
+      ? starts.some((x) => x.id === s.object) || c.arrows.some((a) => a.to === s.object)
+      : s?.kind === "edge"
+        ? c.arrows.some((a) => a.from === s.from && a.when === s.input && a.to === s.to)
+        : true,
+  );
 }
 
 /** The object scenario being played, else the first counterexample or example. */
@@ -165,7 +178,7 @@ function renderGraph(current: View): void {
   // Objects are laid out once per scenario, so that they stay put between steps.
   const instances = a?.type === "objects" ? playing(current)?.scenario.instances : undefined;
   const shape =
-    a?.type === "machine" ? [a.states, a.initial, a.finals, a.edges] : a?.type === "flow" ? [a.steps, a.arrows] : instances;
+    a?.type === "machine" ? [a.states, a.initial, a.finals, a.edges] : a?.type === "routing" ? [a.steps, a.arrows] : instances;
   const signature = JSON.stringify(shape ?? null);
   if (signature === drawn) return;
   drawn = signature;
@@ -174,12 +187,15 @@ function renderGraph(current: View): void {
     graph.add(allElements(instances));
     layout();
   }
-  if (a?.type === "flow") {
+  if (a?.type === "routing") {
     graph.add([
       ...a.steps.map((s): ElementDefinition => ({ group: "nodes", data: { id: s.id, label: s.id }, classes: s.kind })),
-      ...a.arrows.map((x): ElementDefinition => ({ group: "edges", data: { id: arrowId(x), source: x.from, target: x.to, label: "" } })),
+      ...a.arrows.map((x): ElementDefinition => ({
+        group: "edges",
+        data: { id: arrowId(x), source: x.from, target: x.to, label: x.when, from: x.from, input: x.when, to: x.to },
+      })),
     ]);
-    layout(40);
+    layout(150);
   }
   if (a?.type !== "machine") return;
   const reached = new Set([...a.initial, ...a.edges.flatMap((e) => [e.from, e.to])]);
@@ -218,27 +234,29 @@ function renderObjects(current: View): void {
   });
 }
 
-/** Highlights where work is waiting, and the step about to run. */
-function renderFlowMarks(current: View): void {
-  const frame = flowRun(current)?.frames[current.shown?.step ?? 0];
+/** Highlights the path of the input on screen. */
+function renderRouteMarks(current: View): void {
+  const shown = shownCase(current);
+  const starts = current.analysis?.type === "routing" ? current.analysis.steps.filter((s) => s.kind === "Start") : [];
   graph.batch(() => {
-    graph.elements().removeClass("highlight current waiting");
+    graph.elements().removeClass("highlight current");
     current.highlight.states.forEach((s) => graph.getElementById(s).addClass("highlight"));
     graph.nodes().forEach((node) => {
       const notes = current.notes.filter((n) => n.state === node.id()).map((n) => n.text);
       node.data("label", [node.id(), ...notes].join("\n"));
     });
-    frame?.tokens.forEach((t) => {
-      graph.getElementById(arrowId(t)).addClass("highlight");
-      graph.getElementById(t.to).addClass("waiting");
+    if (!shown) return;
+    starts.forEach((s) => graph.getElementById(s.id).addClass("current"));
+    shown.arrows.forEach((a) => {
+      graph.getElementById(arrowId(a)).addClass("current");
+      graph.getElementById(a.to).addClass("current");
     });
-    if (frame?.ran) graph.getElementById(frame.ran).removeClass("waiting").addClass("current");
   });
 }
 
 function renderMarks(current: View): void {
-  if (current.analysis?.type === "flow") {
-    renderFlowMarks(current);
+  if (current.analysis?.type === "routing") {
+    renderRouteMarks(current);
     return;
   }
   if (current.analysis?.type !== "machine") {
@@ -291,21 +309,51 @@ function renderLists(current: View): void {
   const none = current.analysis ? "None found" : "Not checked";
   byId("problems").replaceChildren(...(problems.length ? problems : [el("li", none, "muted")]));
 
+  const routing = current.analysis?.type === "routing";
+  byId("scenarios-title").textContent = routing ? "Inputs" : "Scenarios";
+  if (routing) {
+    renderCases(current);
+    return;
+  }
   byId("scenarios").replaceChildren(
-    ...current.scenarios.map((s) => {
+    ...current.scenarios.filter((s) => !("values" in s)).map((s) => {
       const item = el("li", "", "clickable");
       if (s.id === current.shown?.id) item.classList.add("active");
       const summary =
         "steps" in s
           ? s.steps.flatMap((x) => x.input ?? []).join(" → ") || "no input"
-          : "frames" in s
-            ? s.frames.flatMap((f) => f.ran ?? []).join(" → ") || "nothing runs"
-            : (s.instances[0]?.nodes.flatMap((n) => n.marks.filter(isWitness).map((m) => `${n.id} ${m}`)).join(", ") ?? "");
+          : "instances" in s
+            ? (s.instances[0]?.nodes.flatMap((n) => n.marks.filter(isWitness).map((m) => `${n.id} ${m}`)).join(", ") ?? "")
+            : "";
       item.append(el("strong", s.title), el("div", summary, "muted"));
       item.onclick = () => show(s.id, 0);
       return item;
     }),
   );
+}
+
+/** A table of inputs, one column per property, with what is wrong with each. */
+function renderCases(current: View): void {
+  if (current.analysis?.type !== "routing") return;
+  const all = routeCases(current);
+  const cases = passing(current);
+  const head = el("tr");
+  head.append(...current.analysis.properties.map((p) => el("th", p)), el("th", "problem"));
+  const rows = cases.map((c) => {
+    const row = el("tr", "", "clickable");
+    if (c.id === current.shown?.id) row.classList.add("active");
+    if (c.issues.length) row.classList.add("bad");
+    row.append(...c.values.map((v) => el("td", v.value)));
+    row.append(el("td", c.issues.join(", ") || (c.kind === "query" ? "(query result)" : "")));
+    row.onclick = () => show(c.id, 0);
+    return row;
+  });
+  const table = el("table");
+  table.append(head, ...rows);
+  const s = current.selection;
+  const where = s?.kind === "object" ? s.object : s?.kind === "edge" ? `${s.from} → ${s.to}` : "";
+  const count = where ? `${cases.length} of ${all.length} inputs pass ${where}. Click the background to show all.` : "";
+  byId("scenarios").replaceChildren(...(count ? [el("li", count, "muted")] : []), table);
 }
 
 // Comments come first so that keywords inside them are left alone.
@@ -355,10 +403,48 @@ byId("toggle-code").onclick = (event) => {
   graph.fit(undefined, 30);
 };
 
+const splitter = byId("splitter");
+const codeWidth = "spec-maker.code-width";
+
+/** Sets the width of the code panel, leaving room for the diagram; null restores the default. */
+function resizeCode(width: number | null): void {
+  if (width === null) document.body.style.removeProperty("--code-width");
+  else document.body.style.setProperty("--code-width", `${Math.round(Math.max(200, Math.min(width, innerWidth - 320)))}px`);
+  graph.resize();
+}
+
+/** Fits the diagram to its new space and remembers the width for the next visit. */
+function resized(): void {
+  graph.fit(undefined, 30);
+  const width = document.body.style.getPropertyValue("--code-width");
+  if (width) localStorage.setItem(codeWidth, width);
+  else localStorage.removeItem(codeWidth);
+}
+
+splitter.onpointerdown = (event) => {
+  event.preventDefault();
+  splitter.setPointerCapture(event.pointerId);
+  splitter.classList.add("dragging");
+};
+splitter.onpointermove = (event) => {
+  if (splitter.hasPointerCapture(event.pointerId)) resizeCode(innerWidth - event.clientX);
+};
+splitter.onlostpointercapture = () => {
+  splitter.classList.remove("dragging");
+  resized();
+};
+splitter.ondblclick = () => {
+  resizeCode(null);
+  resized();
+};
+
+const savedWidth = parseInt(localStorage.getItem(codeWidth) ?? "", 10);
+if (savedWidth) resizeCode(savedWidth);
+
 function renderPlayer(current: View): void {
   const player = byId("player");
-  if (current.analysis?.type === "flow") {
-    renderFlowPlayer(current, player);
+  if (current.analysis?.type === "routing") {
+    renderRoutePlayer(current, player);
     return;
   }
   if (current.analysis?.type === "objects") {
@@ -395,26 +481,29 @@ function renderPlayer(current: View): void {
   );
 }
 
-function renderFlowPlayer(current: View, player: HTMLElement): void {
-  const run = flowRun(current);
-  if (!run || !current.shown) {
-    player.replaceChildren(el("span", "Choose a problem or scenario to play it.", "muted"));
+function renderRoutePlayer(current: View, player: HTMLElement): void {
+  const shown = shownCase(current);
+  if (!shown) {
+    player.replaceChildren(el("span", "Choose an input below to see its path, or a box or arrow to see its inputs.", "muted"));
     return;
   }
-  const { id, step } = current.shown;
+  const cases = passing(current);
+  const index = cases.findIndex((c) => c.id === shown.id);
   const button = (label: string, to: number, title: string) => {
     const b = el("button", label);
     b.title = title;
-    b.disabled = to < 0 || to >= run.frames.length;
-    b.onclick = () => show(id, to);
+    const next = cases[to];
+    b.disabled = !next;
+    if (next) b.onclick = () => show(next.id, 0);
     return b;
   };
-  const chips = run.frames.map((f, i) => {
-    const chip = el("button", f.ran ?? "(waiting)", i === step ? "chip active" : "chip");
-    chip.onclick = () => show(id, i);
-    return chip;
-  });
-  player.replaceChildren(button("◀", step - 1, "Previous step"), button("▶", step + 1, "Next step"), ...chips);
+  const path = [shown.arrows[0]?.from, ...shown.arrows.map((a) => a.to)].filter(Boolean);
+  player.replaceChildren(
+    button("◀", index - 1, "Previous input"),
+    button("▶", index + 1, "Next input"),
+    el("strong", shown.values.map((v) => `${v.property}: ${v.value}`).join("   ")),
+    el("span", `passes ${[...new Set(path)].join(", ")}`, "muted"),
+  );
 }
 
 function renderObjectPlayer(current: View, player: HTMLElement): void {
@@ -455,13 +544,19 @@ function render(): void {
   byId("bound").textContent =
     a?.type === "machine"
       ? `Diagram searched up to ${a.steps} steps, scope ${a.scope ?? "default"}`
-      : a?.type === "flow"
-        ? `Process flow, ${a.states} reachable states checked`
+      : a?.type === "routing"
+        ? `Routing of ${routeCases(view).length} inputs`
         : a
           ? "Object view"
           : "";
   byId("error").textContent = view.error ? view.error + (view.analysis ? "\n(showing the last version that worked)" : "") : "";
   renderCode(view);
+  const legend = byId("legend");
+  if (legend.hidden === (a?.type === "routing")) {
+    legend.hidden = a?.type !== "routing";
+    document.body.classList.toggle("routing", a?.type === "routing");
+    graph.resize(); // before renderGraph, which fits the diagram to the space left
+  }
   renderGraph(view);
   renderMarks(view);
   renderLists(view);

@@ -16,6 +16,13 @@
   </header>
   <div id="error"></div>
   <main>
+    <ul id="legend" aria-label="Legend" hidden>
+      <li><svg viewBox="0 0 44 24" aria-hidden="true"><ellipse class="shape" cx="22" cy="12" rx="15" ry="9"/></svg>Start</li>
+      <li><svg viewBox="0 0 44 24" aria-hidden="true"><rect class="shape" x="7" y="4" width="30" height="16" rx="4"/></svg>Processing</li>
+      <li><svg viewBox="0 0 44 24" aria-hidden="true"><rect class="shape" x="5" y="2" width="34" height="20" rx="5"/><rect class="shape" x="9" y="6" width="26" height="12" rx="3"/></svg>End</li>
+      <li><svg viewBox="0 0 44 24" aria-hidden="true"><path d="M3 12H36M30 7L40 12L30 17"/></svg>Arrow label: the inputs that take it (&amp; and, / or)</li>
+      <li><svg viewBox="0 0 44 24" aria-hidden="true"><path class="mark" d="M3 12H32"/><polygon class="fill" points="41,12 30,6 30,18"/></svg>Path of the chosen input</li>
+    </ul>
     <div id="graph"></div>
     <div id="selection" class="muted"></div>
     <div id="player"></div>
@@ -23,9 +30,10 @@
   <aside>
     <section><h2>Problems</h2><ul id="problems"></ul></section>
     <section><h2>Rules</h2><ul id="rules"></ul></section>
-    <section><h2>Scenarios</h2><ul id="scenarios"></ul></section>
+    <section><h2 id="scenarios-title">Scenarios</h2><ul id="scenarios"></ul></section>
   </aside>
   <section id="code" aria-label="Alloy source"></section>
+  <div id="splitter" role="separator" aria-orientation="vertical" title="Drag to resize; double-click to reset"></div>
   <script src="app.js"></script>
 </body>
 </html>

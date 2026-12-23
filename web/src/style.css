@@ -5,7 +5,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0; height: 100vh; display: grid;
-  grid-template: "header header" auto "error error" auto "main code" minmax(0, 1fr) "aside code" 14rem / minmax(0, 1fr) minmax(0, 36rem);
+  grid-template: "header header" auto "error error" auto "main code" minmax(0, 1fr) "aside code" 14rem / minmax(0, 1fr) var(--code-width, 36rem);
   font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text);
 }
 header { grid-area: header; display: flex; gap: 1rem; padding: .6rem 1rem; border-bottom: 1px solid #ddd; }
@@ -15,6 +15,13 @@ aside { grid-area: aside; display: grid; grid-template-columns: repeat(3, minmax
 aside section { overflow: auto; padding: 0 1rem; }
 main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #graph { flex: 1; min-height: 0; }
+#legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: 0; padding: .4rem 1rem; border-bottom: 1px solid #ddd; font-size: 12px; }
+#legend[hidden] { display: none; }
+#legend li { display: flex; align-items: center; gap: .35rem; margin: 0; padding: 0; }
+#legend svg { width: 44px; height: 24px; fill: none; stroke: var(--line); stroke-width: 1.5; }
+#legend .shape { fill: var(--panel); }
+#legend .mark { stroke: var(--mark); stroke-width: 4; }
+#legend .fill { fill: var(--mark); stroke: var(--mark); }
 #selection { padding: 0 1rem; min-height: 1.4em; }
 #player { padding: .6rem 1rem; border-top: 1px solid #ddd; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 h2 { font-size: .8rem; text-transform: uppercase; color: var(--muted); }
@@ -32,9 +39,19 @@ button:disabled { opacity: .4; cursor: default; }
 #toggle-code[aria-pressed="true"] { background: #e8eefc; }
 #code { grid-area: code; overflow: auto; padding: .5rem 0; border-left: 1px solid #ddd; background: var(--panel); font: 12.5px/1.5 ui-monospace, monospace; }
 body.no-code { grid-template-columns: minmax(0, 1fr) 0; }
-body.no-code #code { display: none; }
+body.no-code #code, body.no-code #splitter { display: none; }
+/* A grab area that straddles the border between the diagram and the code. */
+#splitter { grid-area: code; justify-self: start; width: 9px; margin-left: -5px; z-index: 10; cursor: col-resize; touch-action: none; }
+#splitter:hover, #splitter.dragging { background: var(--mark); opacity: .4; }
 .line { display: flex; }
 .line .number { flex: none; width: 3.5em; padding-right: 1em; text-align: right; color: var(--muted); user-select: none; }
 .line .text { white-space: pre; padding-right: 1rem; }
 .keyword { color: #6f42c1; font-weight: 600; }
 .comment { color: #2e7d32; font-style: italic; }
+body.routing { grid-template-rows: auto auto minmax(0, 1fr) 19rem; }
+body.routing aside { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; color: var(--muted); font-weight: normal; }
+th, td { padding: .15rem .4rem; }
+tr.bad td { color: var(--bad); }
+tr.active td { background: #e8eefc; }
