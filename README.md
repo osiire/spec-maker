@@ -12,10 +12,31 @@ See [Supported models](#supported-models).
 
 This uses the JDK, sbt and Node.js in `.tools/` if present, otherwise those on your PATH.
 
-## Use with Claude Code
+## Use with an AI
 
-Start `claude` in this folder and approve the `spec-maker` MCP server from `.mcp.json`.
-Ask it to check the model; the reply includes the view's address
+spec-maker is an [MCP](https://modelcontextprotocol.io) server over stdio, for any AI client
+that supports MCP. Register this command in your client:
+
+    /path/to/spec-maker/spec-maker.sh mcp [model.als]
+
+Many clients take it as JSON like this (check yours for the file name and format):
+
+```json
+{
+  "mcpServers": {
+    "spec-maker": {
+      "command": "/path/to/spec-maker/spec-maker.sh",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Without a model path the server starts with no model, and the AI opens one. This suits
+registering it once for all your projects. This folder's `.mcp.json`, which some clients such
+as Claude Code read from the project, opens `examples/order_state.als`.
+
+Ask the AI to check the model; the reply includes the view's address
 (normally http://127.0.0.1:4517/). The view shows the diagram next to the model's source,
 which follows your edits (the **Code** button hides it). Then try:
 
@@ -23,28 +44,23 @@ which follows your edits (the **Code** button hides it). Then try:
 - "What other ways can an order reach Cancelled?"
 - Click an arrow in the view and ask "should this be allowed?"
 
-To work on another model, ask the AI to open it, or change the path in `.mcp.json`.
-
-The path can be left out (`"args": ["mcp"]`). The server then starts with no model, and the AI
-opens one. This suits registering it once for all your projects:
-
-    claude mcp add --scope user spec-maker -- /path/to/spec-maker/spec-maker.sh mcp
+To work on another model, ask the AI to open it, or change the path in the server's arguments.
 
 ## Use without an AI
 
-    ./spec-maker.sh view  examples/order.als
-    ./spec-maker.sh check examples/order.als   # exit 1 if problems
+    ./spec-maker.sh view  examples/order_state.als
+    ./spec-maker.sh check examples/order_state.als   # exit 1 if problems
 
 `spec-maker.sh` uses the JDK in `.tools/` if present, otherwise `java` on your PATH.
 
 Options: `--steps N` (trace length, default 10), `--scope N` (size bound for other
-signatures, default 3), `--port N` (default 4517). For the AI, add them to `args` in `.mcp.json`.
+signatures, default 3), `--port N` (default 4517). For the AI, add them to the server's arguments.
 
 ## Supported models
 
 | Model | Question it answers | Shown as | Test data | Example |
 |---|---|---|---|---|
-| [State machine](#state-machine) | Which inputs lead to which state? | State diagram | Yes | `examples/order.als` |
+| [State machine](#state-machine) | Which inputs lead to which state? | State diagram | Yes | `examples/order_state.als` |
 | [Flow](#flow) | By what path is an input with these properties handled? | Flow diagram | Yes | `examples/order_flow.als` |
 | [Decision table](#decision-table) | What is decided for an input with these properties? | Table | Yes | `examples/shipping_decision.als` |
 | [Authorization](#authorization) | Who may do what, and in which state? | Matrix | Yes | `examples/order_authz.als` |
@@ -125,7 +141,7 @@ Drag the lines beside the code and below the diagram to resize the panels (doubl
 ## Test data
 
 ```
-./spec-maker.sh testdata examples/order.als > tests.json
+./spec-maker.sh testdata examples/order_state.als > tests.json
 ```
 
 The AI can also ask for it with the `test_data` tool. Each case has an `input`, the `expected`
