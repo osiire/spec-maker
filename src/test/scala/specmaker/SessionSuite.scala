@@ -15,7 +15,7 @@ class SessionSuite extends munit.FunSuite:
   private def write(dir: Path, name: String, text: String): Path = Files.writeString(dir.resolve(name), text)
 
   workspace.test("opening a broken model drops the previous model's results") { dir =>
-    val session = Session(write(dir, "order.als", order), 10)
+    val session = Session(Some(write(dir, "order.als", order)), 10)
     session.refresh()
     assert(session.find("eventually Machine.state = Paid", 1).isRight)
     session.open(write(dir, "broken.als", "pred broken {"))
@@ -29,7 +29,7 @@ class SessionSuite extends munit.FunSuite:
     val rules = "module rules\nassert fine { some univ }\n"
     write(dir, "rules.als", rules)
     val main = write(dir, "order.als", order.replace("abstract sig State {}", "open rules\nabstract sig State {}"))
-    val session = Session(main, 10)
+    val session = Session(Some(main), 10)
     session.refresh()
     assert(session.view("error").isNull, session.view("error"))
     write(dir, "rules.als", "module rules\npred broken {")

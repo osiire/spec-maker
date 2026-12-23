@@ -5,6 +5,7 @@ import java.nio.file.{Files, Path}
 
 private val Usage =
   """usage: spec-maker <command> <model.als> [--steps N] [--scope N] [--port N]
+    |       spec-maker mcp [<model.als>] [--steps N] [--scope N] [--port N]
     |  check   analyze the model once and print the result
     |  testdata  print tests for an implementation of the model, one per line
     |  view    serve the browser view
@@ -18,7 +19,8 @@ private val Usage =
     sys.exit(2)
 
   val (command, model, options) = args.toList match
-    case command :: model :: options => (command, Path.of(model), options)
+    case command :: model :: options if !model.startsWith("--") => (command, Some(Path.of(model)), options)
+    case "mcp" :: options => ("mcp", None, options)
     case _ => fail(Usage)
 
   val settings = options.grouped(2).map {
@@ -28,7 +30,7 @@ private val Usage =
   val steps = settings.getOrElse("--steps", 10)
   val port = settings.getOrElse("--port", 4517)
 
-  if !Files.isRegularFile(model) then fail(s"no such file: $model")
+  model.filterNot(Files.isRegularFile(_)).foreach(missing => fail(s"no such file: $missing"))
 
   // In mcp mode stdout carries the protocol, so anything a library prints must go elsewhere.
   val protocolOut = FileOutputStream(FileDescriptor.out)
@@ -63,7 +65,7 @@ private val Usage =
       def line(value: ujson.Value) = ujson.write(value)
       val cases = data.cases.zipWithIndex.map((c, i) => s"    ${line(c.json(s"test-${i + 1}"))}")
       println(s"""{
-  "model": ${line(ujson.Str(model.toString))},
+  "model": ${line(session.view("model"))},
   "type": ${line(ujson.Str(data.modelType))},
   "total": ${data.cases.size},
   "undecided": ${data.cases.count(_.undecided)},

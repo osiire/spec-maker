@@ -25,6 +25,11 @@ which follows your edits (the **Code** button hides it). Then try:
 
 To work on another model, ask the AI to open it, or change the path in `.mcp.json`.
 
+The path can be left out (`"args": ["mcp"]`). The server then starts with no model, and the AI
+opens one. This suits registering it once for all your projects:
+
+    claude mcp add --scope user spec-maker -- /path/to/spec-maker/spec-maker.sh mcp
+
 ## Use without an AI
 
     ./spec-maker.sh view  examples/order.als

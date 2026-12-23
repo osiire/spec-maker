@@ -651,7 +651,7 @@ function renderSelection(): void {
 
 function render(): void {
   if (!view) return;
-  byId("model").textContent = view.model;
+  byId("model").textContent = view.model ?? "no model open: ask the AI to open one";
   const a = view.analysis;
   byId("bound").textContent =
     a?.type === "machine"

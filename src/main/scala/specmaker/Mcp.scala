@@ -14,6 +14,7 @@ object Mcp:
   private val Instructions =
     """spec-maker shows an Alloy 6 state machine to the user in a browser and verifies it.
       |Edit the .als file with your normal file tools; it is re-analyzed when it changes.
+      |If no model is loaded, open one by calling check_model with its path.
       |Any model can be opened: its check and run commands are executed and their instances shown.
       |A model with `sig Machine` is shown as a state diagram instead. A model with `sig Step`,
       |`sig Arrow` (fields `from`, `to`, `when`), `one sig Input` (a field per property) and `one sig Route`
@@ -73,6 +74,7 @@ object Mcp:
     val view = session.view
     view("error").strOpt match
       case Some(error) => Left(error)
+      case None if view("analysis").isNull => Left(Session.NoModel)
       case None =>
         val report = view("analysis").obj
         report("scenarios") = view("scenarios")

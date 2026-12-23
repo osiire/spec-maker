@@ -11,10 +11,14 @@ case class Note(state: Option[String], edge: Option[Edge], text: String):
     "text" -> text
   )
 
+object Session:
+  val NoModel = "no model loaded; open one with check_model and its path"
+
 /** What the human and the AI are both looking at. All access is synchronized,
   * which also keeps Alloy, which is not thread safe, on one thread at a time.
+  * There may be no model yet; `open` gives it one.
   */
-class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
+class Session(initialFile: Option[Path], steps: Int, scope: Option[Int] = None):
   private var file = initialFile
   /** The imported files of the loaded model and what they contained. */
   private var imports = Map.empty[Path, String]
@@ -48,8 +52,8 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
     listeners.foreach(_(message))
 
   def open(path: Path): Unit = synchronized {
-    if path.toAbsolutePath.normalize != file.toAbsolutePath.normalize then
-      file = path
+    if !file.exists(_.toAbsolutePath.normalize == path.toAbsolutePath.normalize) then
+      file = Some(path)
       loadedSource = None
       imports = Map.empty
       analyzer = None
@@ -70,6 +74,10 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
 
   /** Re-analyzes if the model or one of its imports changed. A model with errors keeps the last good diagram. */
   def refresh(): Unit = synchronized {
+    file.foreach(reload)
+  }
+
+  private def reload(file: Path): Unit =
     read(file) match
       case None =>
         val message = s"cannot read $file"
@@ -99,7 +107,6 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
             error = Some(s"analysis failed: $e")
         publish()
       case _ => ()
-  }
 
   private def scenarios: Vector[Found] =
     analysis.toVector.flatMap(_.scenarios) ++ queries.values
@@ -108,7 +115,7 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
 
   def view: ujson.Obj = synchronized {
     ujson.Obj(
-      "model" -> file.toString,
+      "model" -> file.fold[ujson.Value](ujson.Null)(f => ujson.Str(f.toString)),
       "url" -> url,
       // The text last read, so a model with errors can still be inspected.
       "source" -> loadedSource.fold[ujson.Value](ujson.Null)(ujson.Str(_)),
@@ -130,7 +137,7 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
     refresh()
     (error, analyzer) match
       case (Some(message), _) => Left(message)
-      case (None, None) => Left("no model loaded")
+      case (None, None) => Left(Session.NoModel)
       case (None, Some(current)) =>
         try
           queryCount += 1
@@ -154,7 +161,7 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
         catch
           case e: edu.mit.csail.sdg.alloy4.Err => Left(e.toString)
           case e @ (NonFatal(_) | _: StackOverflowError) => Left(s"making test data failed: $e")
-      case _ => Left("no model loaded")
+      case _ => Left(Session.NoModel)
   }
 
   def show(id: String, step: Int): Either[String, Found] = synchronized {

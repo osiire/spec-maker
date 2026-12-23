@@ -131,7 +131,7 @@ export type Selection =
   | null;
 
 export interface View {
-  model: string;
+  model: string | null;
   source: string | null;
   error: string | null;
   analysis: Analysis | ObjectAnalysis | RoutingAnalysis | AuthzAnalysis | null;
