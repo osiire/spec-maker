@@ -94,7 +94,8 @@ export function renderMatrix(
         : allowed.length === here.length
           ? "○"
           : a.states.filter((s) => allowed.some((c) => c.state === s)).join(", ");
-      const td = el("td", text, allowed.length ? "clickable" : "clickable denied");
+      const extent = !allowed.length ? "denied" : allowed.length === here.length ? "full" : "partial";
+      const td = el("td", text, `clickable ${extent}`);
       if (here.some((c) => c.issues.length)) td.classList.add("bad");
       if (chosen && inCell({ ...chosen } as AccessCase, cell)) td.classList.add("active");
       // A highlighted or annotated grant marks every cell it allows something in.

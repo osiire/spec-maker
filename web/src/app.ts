@@ -39,9 +39,12 @@ const graph = cytoscape({
       selector: "node",
       style: {
         label: "data(label)", shape: "round-rectangle", width: 120, height: 44,
-        "text-valign": "center", "text-wrap": "wrap", "font-size": 13,
+        "text-valign": "center", "text-wrap": "wrap", "font-size": 13, "font-weight": 500,
+        "font-family": "Inter, system-ui, sans-serif",
         "background-color": colour("--panel"), color: colour("--text"),
         "border-width": 1.5, "border-color": colour("--line"),
+        // A soft shadow that lifts the box off the dotted canvas.
+        "underlay-color": colour("--text"), "underlay-opacity": 0.06, "underlay-padding": 3, "underlay-shape": "round-rectangle",
       },
     },
     { selector: "node.initial", style: { "border-width": 4 } },
@@ -52,7 +55,7 @@ const graph = cytoscape({
       style: {
         label: "data(label)", "curve-style": "bezier", "target-arrow-shape": "triangle", width: 1.5,
         "line-color": colour("--line"), "target-arrow-color": colour("--line"), color: colour("--text"),
-        "font-size": 12, "text-wrap": "wrap", "text-background-color": colour("--bg"), "text-background-opacity": 1,
+        "font-size": 12, "font-family": "Inter, system-ui, sans-serif", "text-wrap": "wrap", "text-background-shape": "roundrectangle", "text-background-padding": "3px", "text-background-color": colour("--bg"), "text-background-opacity": 1,
         "control-point-step-size": 60,
       },
     },
@@ -69,7 +72,7 @@ const graph = cytoscape({
     { selector: "node.witness", style: { "border-color": colour("--mark"), "border-width": 4, height: 58 } },
     { selector: ".absent", style: { display: "none" } },
     // Routing: the shape tells the kind of step.
-    { selector: "node.Start", style: { shape: "ellipse", width: 100 } },
+    { selector: "node.Start", style: { shape: "ellipse", width: 100, "underlay-shape": "ellipse" } },
     { selector: "node.End", style: { shape: "round-rectangle", "border-style": "double", "border-width": 6, width: 150 } },
     { selector: ".highlight", style: { "border-color": colour("--mark"), "line-color": colour("--mark"), "target-arrow-color": colour("--mark"), width: 4 } },
     { selector: "node.highlight", style: { "border-width": 5, width: 120 } },
@@ -494,10 +497,10 @@ function resizer(handle: HTMLElement, variable: string, size: (event: PointerEve
 const between = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 
 // The code panel keeps at least 200px, and leaves 320px for the diagram.
-resizer(byId("splitter"), "--code-width", (e) => between(innerWidth - e.clientX, 200, innerWidth - 320));
+resizer(byId("splitter"), "--code-width", (e) => between(innerWidth - e.clientX - 17, 200, innerWidth - 340));
 // The handle sits above the player, so the panel below gets what is left under the two.
 resizer(byId("row-splitter"), "--panel-height", (e) =>
-  between(innerHeight - e.clientY - byId("player").offsetHeight, 80, innerHeight - 260),
+  between(innerHeight - e.clientY - byId("player").offsetHeight - 23, 80, innerHeight - 280),
 );
 
 function renderPlayer(current: View): void {
