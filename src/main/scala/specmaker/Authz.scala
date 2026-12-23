@@ -88,8 +88,18 @@ class AuthzAnalyzer(
     val order = grants.map(_.id)
     (request, tuples(solution, "Decision", "by").map(_.last).sortBy(order.indexOf(_)))
 
+  private def exclude(request: AccessRequest): String =
+    Vector(
+      "relation" -> Vector(request.relation),
+      "roles" -> request.roles,
+      "action" -> Vector(request.action),
+      "state" -> Vector(request.state)
+    )
+      .map((field, values) => holds(s"Request.$field", values))
+      .mkString("not (", " and ", ")")
+
   def find(goal: String, count: Int, idPrefix: String): Vector[AccessCase] =
-    enumerate(solve(goal), count)(read).zipWithIndex.map { case ((request, by), i) =>
+    enumerate(solve(goal, _), count)(read)(exclude)._1.zipWithIndex.map { case ((request, by), i) =>
       AccessCase(s"$idPrefix-${i + 1}", "query", request, by, Vector.empty)
     }
 
@@ -110,22 +120,30 @@ class AuthzAnalyzer(
 
   def analyze(): AuthzAnalysis =
     // Requests with few roles come first, so that each problem is shown by its simplest example.
-    val all = enumerate(any, MaxCases)(read).sortBy { (r, _) =>
+    val (found, listed) = enumerate(solve("some Request", _), MaxCases)(read)(exclude)
+    val all = found.sortBy { (r, _) =>
       (r.roles.size, r.roles.map(position).mkString(","), position(r.relation), position(r.action), position(r.state))
     }
-    val complete = all.size < MaxCases
+    var complete = listed
     val ids = all.zipWithIndex.map { case ((request, _), i) => request -> s"case-${i + 1}" }.toMap
 
     val rules = Vector.newBuilder[Rule]
     val broken = mutable.LinkedHashMap[String, Set[String]]()
     val problems = Vector.newBuilder[Problem]
-    world.getAllCommands.asScala.foreach { command =>
+    world.getAllCommands.asScala.zipWithIndex.foreach { (command, index) =>
       val solution = execute(world, command)
       val name = command.label
       if command.check then
         rules += Rule(name, !solution.satisfiable, s"all ${all.size} requests")
         if solution.satisfiable then
-          broken(name) = enumerate(solution, MaxCases)(read).flatMap((request, _) => ids.get(request)).toSet
+          def run(facts: Vector[String]) =
+            if facts.isEmpty then solution
+            else
+              val module = restricted(facts)
+              execute(module, module.getAllCommands.get(index))
+          val (cases, listed) = enumerate(run, MaxCases)(read)(exclude)
+          complete &&= listed
+          broken(name) = cases.flatMap((request, _) => ids.get(request)).toSet
       else if !solution.satisfiable then problems += Problem("impossible", s"No request satisfies $name", None)
     }
 
@@ -139,7 +157,7 @@ class AuthzAnalyzer(
       val message = s"Rule $rule does not hold for ${found.size} of ${cases.size} requests"
       problems += Problem("rule-broken", message, found.headOption.map(_.id))
     }
-    if !complete then problems += Problem("incomplete", s"Stopped after $MaxCases requests", None)
+    if !complete then problems += Problem("incomplete", s"Not every request could be listed; stopped after ${cases.size}", None)
     else
       grants.filterNot(g => cases.exists(_.grants.contains(g.id))).foreach { g =>
         problems += Problem("unused", s"Grant ${g.id} never allows anything", None)

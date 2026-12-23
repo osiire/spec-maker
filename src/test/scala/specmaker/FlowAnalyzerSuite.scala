@@ -90,3 +90,9 @@ class FlowAnalyzerSuite extends munit.FunSuite:
     val found = load(branching).find("Review in Visit.at", 10, "q1")
     assertEquals(found.size, 2)
   }
+
+  test("lists every path when many instances show the same one") {
+    val noisy = analyze(model + "\nabstract sig Extra {}\none sig E1, E2, E3, E4, E5, E6 extends Extra {}\none sig Noise { extra: Extra -> Extra }\n")
+    assertEquals(noisy.scenarios, analysis.scenarios)
+    assertEquals(noisy.problems, analysis.problems)
+  }

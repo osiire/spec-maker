@@ -116,8 +116,11 @@ class DecisionAnalyzer(
         }
     DecisionCase(id, kind, input, decided, by, wrong ++ broken)
 
+  private def exclude(input: Values): String =
+    input.map((p, v) => holds(s"Input.$p", v.split(" / ").toVector.filter(_.nonEmpty))).mkString("not (", " and ", ")")
+
   def find(goal: String, count: Int, idPrefix: String): Vector[DecisionCase] =
-    enumerate(solve(goal), count)(read).zipWithIndex.map { case ((input, by), i) =>
+    enumerate(solve(goal, _), count)(read)(exclude)._1.zipWithIndex.map { case ((input, by), i) =>
       toCase(s"$idPrefix-${i + 1}", "query", input, by, Vector.empty)
     }
 
@@ -135,21 +138,28 @@ class DecisionAnalyzer(
     case _ => Left("not the report of a decision table")
 
   def analyze(): DecisionAnalysis =
-    val all = enumerate(any, MaxCases)(read)
-      .sortBy((input, _) => input.map((_, v) => position(v)))(using Ordering.Implicits.seqOrdering)
-    val complete = all.size < MaxCases
+    val (found, listed) = enumerate(solve("some Input", _), MaxCases)(read)(exclude)
+    val all = found.sortBy((input, _) => input.map((_, v) => position(v)))(using Ordering.Implicits.seqOrdering)
+    var complete = listed
     val ids = all.zipWithIndex.map { case ((input, _), i) => input -> s"case-${i + 1}" }.toMap
 
     val rules = Vector.newBuilder[Rule]
     val broken = mutable.LinkedHashMap[String, Set[String]]()
     val problems = Vector.newBuilder[Problem]
-    world.getAllCommands.asScala.foreach { command =>
+    world.getAllCommands.asScala.zipWithIndex.foreach { (command, index) =>
       val solution = execute(world, command)
       val name = command.label
       if command.check then
         rules += Rule(name, !solution.satisfiable, s"all ${all.size} inputs")
         if solution.satisfiable then
-          broken(name) = enumerate(solution, MaxCases)(read).flatMap((input, _) => ids.get(input)).toSet
+          def run(facts: Vector[String]) =
+            if facts.isEmpty then solution
+            else
+              val module = restricted(facts)
+              execute(module, module.getAllCommands.get(index))
+          val (cases, listed) = enumerate(run, MaxCases)(read)(exclude)
+          complete &&= listed
+          broken(name) = cases.flatMap((input, _) => ids.get(input)).toSet
       else if !solution.satisfiable then problems += Problem("impossible", s"No input satisfies $name", None)
     }
 
@@ -168,7 +178,7 @@ class DecisionAnalyzer(
       report("gap", s"no $outcome", n => s"No $outcome is decided for $n")
       report("overlap", s"conflicting $outcome", n => s"Rules disagree on $outcome for $n")
     }
-    if !complete then problems += Problem("incomplete", s"Stopped after $MaxCases inputs", None)
+    if !complete then problems += Problem("incomplete", s"Not every input could be listed; stopped after ${cases.size}", None)
     else
       names.filterNot(name => cases.exists(_.rules.contains(name))).foreach { name =>
         problems += Problem("unused", s"Rule $name never applies", None)

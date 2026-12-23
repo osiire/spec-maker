@@ -126,7 +126,8 @@ Chosen when the model has `sig Grant` and `sig Request`. It needs:
 - `one sig Decision` with `by: set Grant`, and the facts that say which grants match
 
 The matrix shows who may do which action, and in which states. Every request is decided, so
-roles can also be combined to see what they allow together. Choosing a cell shows which grant
+roles can also be combined to see what they allow together. A role is shown for the last
+declared relation, so declare the unrelated one (such as `Other`) last. Choosing a cell shows which grant
 allows each state. It reports broken rules, grants that allow nothing and actions nobody can do.
 
 ### Any other model

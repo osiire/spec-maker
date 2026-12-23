@@ -1,5 +1,6 @@
 package specmaker
 
+import edu.mit.csail.sdg.alloy4.Err
 import edu.mit.csail.sdg.ast.Sig
 import edu.mit.csail.sdg.translator.A4Solution
 
@@ -13,6 +14,8 @@ private def strings(xs: Vector[String]): ujson.Arr = ujson.Arr.from(xs.map(ujson
 abstract class CaseModel(file: Path, source: String, scope: Option[Int], imported: (Path, String) => Unit)
     extends AlloyFile(file, source, imported):
   protected val MaxCases = 2000
+  /** How many instances in a row may repeat known cases before the solver is asked to leave those out. */
+  private val MaxRepeats = 20
 
   protected def sigs: Vector[Sig] = world.getAllReachableSigs.asScala.toVector
 
@@ -40,7 +43,12 @@ abstract class CaseModel(file: Path, source: String, scope: Option[Int], importe
       .map(property => sorted.filter(v => values.contains(v -> property)).mkString(" / "))
       .mkString(" & ")
 
-  protected def solve(formula: String): A4Solution = query(formula, scope.fold("")(n => s"for $n"))
+  protected def solve(formula: String, facts: Vector[String] = Vector.empty): A4Solution =
+    query(formula, scope.fold("")(n => s"for $n"), facts)
+
+  /** The formula saying that `relation` holds exactly `values`. */
+  protected def holds(relation: String, values: Vector[String]): String =
+    if values.isEmpty then s"no $relation" else s"$relation = ${values.mkString(" + ")}"
 
   /** The tuples of `owner.field`, as names. */
   protected def tuples(solution: A4Solution, owner: String, field: String): Vector[Vector[String]] =
@@ -62,14 +70,34 @@ abstract class CaseModel(file: Path, source: String, scope: Option[Int], importe
     if !solution.satisfiable then throw ModelError("no case satisfies the facts: they may contradict each other")
     solution
 
-  /** The different cases among the instances of `first`, as `read` sees them, up to `limit`. */
-  protected def enumerate[K, V](first: A4Solution, limit: Int)(read: A4Solution => (K, V)): Vector[(K, V)] =
+  /** The different cases, as `read` sees them, up to `limit`, and whether those are all of them.
+    *
+    * `run` solves with the given facts added; `exclude` is the fact that leaves a case out. Many
+    * instances can show the same case, so after repeats the known cases are excluded.
+    */
+  protected def enumerate[K, V](run: Vector[String] => A4Solution, limit: Int)(read: A4Solution => (K, V))(
+      exclude: K => String
+  ): (Vector[(K, V)], Boolean) =
     val found = mutable.LinkedHashMap[K, V]()
-    var solution = first
-    var attempts = 0
-    while solution.satisfiable && found.size < limit && attempts < MaxCases * 2 do
+    var solution = run(Vector.empty)
+    var repeats = 0
+    var excluded = false
+    var stuck = false
+    while !stuck && solution.satisfiable && found.size < limit do
       val (key, value) = read(solution)
-      found.getOrElseUpdate(key, value)
-      attempts += 1
-      if found.size < limit then solution = solution.next()
-    found.toVector
+      if !found.contains(key) then
+        found(key) = value
+        repeats = 0
+      // Excluding the known cases did not work, so there is no way to go on.
+      else if excluded then stuck = true
+      else repeats += 1
+      excluded = false
+      if !stuck && found.size < limit then
+        if repeats < MaxRepeats then solution = solution.next()
+        else
+          // A model whose names cannot be written in a formula cannot be listed further.
+          try
+            solution = run(found.keys.toVector.map(exclude))
+            excluded = true
+          catch case _: Err => stuck = true
+    (found.toVector, !stuck && !solution.satisfiable)

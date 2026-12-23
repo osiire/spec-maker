@@ -99,7 +99,7 @@ function select(selection: Selection): void {
 const isMachine = () => view?.analysis?.type === "machine";
 
 // The authorization matrix: the combination of roles being tried, and the cell being looked at.
-let combination: Who = { relation: "Other", roles: [] };
+let combination: Who = { relation: "", roles: [] };
 let chosenCell: Cell | null = null;
 let followed: string | null = null;
 
@@ -116,6 +116,10 @@ function followShownCase(current: View): void {
 
 function renderAuthz(current: View): void {
   if (current.analysis?.type !== "authz") return;
+  const { relations } = current.analysis;
+  if (!relations.includes(combination.relation)) {
+    combination = { relation: relations[relations.length - 1] ?? "", roles: [] };
+  }
   followShownCase(current);
   const pick = (who: Who) => {
     combination = who;

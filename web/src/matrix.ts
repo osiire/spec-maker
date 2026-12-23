@@ -1,6 +1,6 @@
 import type { AccessCase, AuthzAnalysis, View } from "./types";
 
-/** A row of the matrix: whose order it is, and the roles held. */
+/** A row of the matrix: the user's relation to the thing acted on, and the roles held. */
 export interface Who {
   relation: string;
   roles: string[];
@@ -12,12 +12,15 @@ export interface Cell extends Who {
 
 const sameWho = (a: Who, b: Who) => a.relation === b.relation && a.roles.join() === b.roles.join();
 
-const whoName = (who: Who) =>
-  who.roles.length
-    ? `${who.roles.join(" + ")}${who.relation === "Owner" ? ", own order" : ""}`
-    : who.relation === "Owner"
-      ? "Owner"
-      : "Other customer";
+/** Roles are listed for the last declared relation, the unrelated one, unless another is named. */
+const unrelated = (a: AuthzAnalysis) => a.relations[a.relations.length - 1] ?? "";
+
+const whoName = (a: AuthzAnalysis, who: Who) =>
+  !who.roles.length
+    ? who.relation
+    : who.relation === unrelated(a)
+      ? who.roles.join(" + ")
+      : `${who.roles.join(" + ")}, ${who.relation}`;
 
 export const accessCases = (view: View): AccessCase[] => view.scenarios.filter((s): s is AccessCase => "grants" in s);
 
@@ -30,14 +33,11 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className 
   return element;
 }
 
-/** The customer rows, then each role by itself on someone else's order. */
+/** Each relation without a role, then each role by itself. */
 function fixedRows(a: AuthzAnalysis): Who[] {
-  const owner = a.relations.includes("Owner") ? "Owner" : a.relations[0]!;
-  const other = a.relations.find((r) => r !== owner) ?? owner;
   return [
-    { relation: owner, roles: [] },
-    { relation: other, roles: [] },
-    ...a.roles.map((role) => ({ relation: other, roles: [role] })),
+    ...a.relations.map((relation) => ({ relation, roles: [] })),
+    ...a.roles.map((role) => ({ relation: unrelated(a), roles: [role] })),
   ];
 }
 
@@ -72,9 +72,15 @@ export function renderMatrix(
         pick({ relation: custom.relation, roles });
       }),
     ),
-    toggle("own order", custom.relation === "Owner", () => {
-      const relation = a.relations.find((r) => r !== custom.relation) ?? custom.relation;
-      pick({ relation, roles: custom.roles });
+    ...a.relations.map((relation) => {
+      const radio = el("input");
+      radio.type = "radio";
+      radio.name = "relation";
+      radio.checked = custom.relation === relation;
+      radio.onchange = () => pick({ relation, roles: custom.roles });
+      const wrapper = el("label");
+      wrapper.append(radio, ` ${relation}`);
+      return wrapper;
     }),
   );
 
@@ -84,7 +90,7 @@ export function renderMatrix(
   table.append(head);
   [...rows, ...(extra ? [custom] : [])].forEach((who, i) => {
     const row = el("tr", "", i >= rows.length ? "custom" : "");
-    row.append(el("th", whoName(who)));
+    row.append(el("th", whoName(a, who)));
     a.actions.forEach((action) => {
       const cell: Cell = { ...who, action };
       const here = cases.filter((c) => inCell(c, cell));
@@ -125,5 +131,5 @@ export function cellDetail(view: View, a: AuthzAnalysis, cell: Cell | null): HTM
     );
     table.append(row);
   });
-  return [el("strong", `${whoName(cell)}: ${cell.action}`), table];
+  return [el("strong", `${whoName(a, cell)}: ${cell.action}`), table];
 }

@@ -1,6 +1,7 @@
 package specmaker
 
 import edu.mit.csail.sdg.ast.Command
+import edu.mit.csail.sdg.parser.CompModule
 import edu.mit.csail.sdg.translator.A4Solution
 
 import java.nio.file.Path
@@ -88,8 +89,8 @@ class FlowAnalyzer(
       .getOrElse(throw ModelError("the model needs `one sig Input`, with a field for each property"))
       .getFields.asScala.toVector.map(_.label)
 
-  override protected def solve(formula: String): A4Solution =
-    query(formula, s"for ${scope.getOrElse(3)} but exactly $Visits Visit")
+  override protected def solve(formula: String, facts: Vector[String]): A4Solution =
+    query(formula, s"for ${scope.getOrElse(3)} but exactly $Visits Visit", facts)
 
   private lazy val any: A4Solution = anySolution("some Input")
 
@@ -125,7 +126,23 @@ class FlowAnalyzer(
       .map(v => Stop(at(v).head, has.getOrElse(v, Vector.empty).sortBy(position), took.get(v).map(_.head)))
     ((input, path), ())
 
-  private def paths(first: A4Solution, limit: Int): Vector[Key] = enumerate(first, limit)(read).map(_._1)
+  /** Says that the path is not this one, using `first` and `next` of `util/ordering[Visit]`. */
+  private def exclude(key: Key): String =
+    val (input, path) = key
+    def visit(i: Int) = "first" + ".next" * i
+    val values = input.map((p, v) => holds(s"Input.$p", v.split(" / ").toVector.filter(_.nonEmpty)))
+    val visits = path.zipWithIndex.flatMap { (stop, i) =>
+      Vector(
+        holds(s"${visit(i)}.at", Vector(stop.step)),
+        holds(s"${visit(i)}.has", stop.has),
+        holds(s"${visit(i)}.took", stop.took.toVector)
+      )
+    }
+    (values ++ visits :+ s"no ${visit(path.size)}.at").mkString("not (", " and ", ")")
+
+  private def paths(run: Vector[String] => A4Solution, limit: Int): (Vector[Key], Boolean) =
+    val (found, complete) = enumerate(run, limit)(read)(exclude)
+    (found.map(_._1), complete)
 
   private def state(stop: Stop) = (stop.step, stop.has)
 
@@ -143,10 +160,10 @@ class FlowAnalyzer(
     FlowCase(id, kind, input, visits.flatMap(_.arrow).distinct, issues, visits, repeats(path))
 
   def find(goal: String, count: Int, idPrefix: String): Vector[FlowCase] =
-    paths(solve(goal), count).zipWithIndex.map((key, i) => toCase(s"$idPrefix-${i + 1}", "query", key, Vector.empty))
+    paths(solve(goal, _), count)._1.zipWithIndex.map((key, i) => toCase(s"$idPrefix-${i + 1}", "query", key, Vector.empty))
 
-  private def bounded(command: Command): Command =
-    val visit = sigs.find(_.label == "this/Visit").get
+  private def bounded(command: Command, module: CompModule = world): Command =
+    val visit = module.getAllReachableSigs.asScala.find(_.label == "this/Visit").get
     command.change(visit, true, Visits)
 
   override def testData(report: Report): Either[String, TestData] = report match
@@ -166,21 +183,30 @@ class FlowAnalyzer(
 
   def analyze(): FlowAnalysis =
     if !flowSteps.exists(_.kind == "Start") then throw ModelError("the model needs a step that extends `Start`")
-    val all = paths(any, MaxCases).sortBy { (input, path) =>
+    val (found, listed) = paths(solve("some Input", _), MaxCases)
+    val all = found.sortBy { (input, path) =>
       (input.map((_, v) => position(v)).mkString(","), path.size, path.map(s => s.step + s.has.mkString).mkString(","))
     }
-    val complete = all.size < MaxCases
+    var complete = listed
     val ids = all.zipWithIndex.map((key, i) => key -> s"case-${i + 1}").toMap
 
     val rules = Vector.newBuilder[Rule]
     val broken = mutable.LinkedHashMap[String, Set[String]]()
     val problems = Vector.newBuilder[Problem]
-    world.getAllCommands.asScala.foreach { command =>
+    world.getAllCommands.asScala.zipWithIndex.foreach { (command, index) =>
       val solution = execute(world, bounded(command))
       val name = command.label
       if command.check then
         rules += Rule(name, !solution.satisfiable, s"all ${all.size} paths")
-        if solution.satisfiable then broken(name) = paths(solution, MaxCases).flatMap(ids.get).toSet
+        if solution.satisfiable then
+          def run(facts: Vector[String]) =
+            if facts.isEmpty then solution
+            else
+              val module = restricted(facts)
+              execute(module, bounded(module.getAllCommands.get(index), module))
+          val (cases, listed) = paths(run, MaxCases)
+          complete &&= listed
+          broken(name) = cases.flatMap(ids.get).toSet
       else if !solution.satisfiable then problems += Problem("impossible", s"No path satisfies $name", None)
     }
 
@@ -218,7 +244,7 @@ class FlowAnalyzer(
       report("overlap", s"two ways out of ${s.id}", n => s"Two arrows out of ${s.id} both match on $n")
     }
     report("incomplete", s"longer than $Visits steps", n => s"$n are longer than $Visits steps")
-    if !complete then problems += Problem("incomplete", s"Stopped after $MaxCases paths", None)
+    if !complete then problems += Problem("incomplete", s"Not every path could be listed; stopped after ${cases.size}", None)
     else
       arrows.values.toVector.distinct.filterNot(a => cases.exists(_.arrows.contains(a))).foreach { a =>
         problems += Problem("unused", s"No input takes the arrow ${a.from} → ${a.to}", None)

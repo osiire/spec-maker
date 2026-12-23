@@ -61,12 +61,23 @@ class AlloyFile(file: Path, val source: String, imported: (Path, String) => Unit
   protected def execute(module: CompModule, command: Command): A4Solution =
     TranslateAlloyToKodkod.execute_command(A4Reporter.NOP, module.getAllReachableSigs, command, A4Options())
 
-  /** Runs `formula` as a command of its own; `bound` is its `for ...` clause, if any. */
-  protected def query(formula: String, bound: String): A4Solution =
+  /** The model with `extra` appended to it. */
+  private def extended(extra: String): CompModule =
     val loaded = java.util.HashMap[String, String](files)
+    loaded.put(mainPath, s"$source\n$extra\n")
+    CompUtil.parseEverything_fromFile(A4Reporter.NOP, loaded, mainPath)
+
+  private def fact(formulas: Vector[String]): String =
+    if formulas.isEmpty then "" else formulas.mkString("fact {\n", "\n", "\n}")
+
+  /** The model with `facts` added to it, for running its own commands under them. */
+  protected def restricted(facts: Vector[String]): CompModule =
+    if facts.isEmpty then world else extended(fact(facts))
+
+  /** Runs `formula` as a command of its own; `bound` is its `for ...` clause, if any. */
+  protected def query(formula: String, bound: String, facts: Vector[String] = Vector.empty): A4Solution =
     // The formula gets its own lines so that a comment in it cannot swallow the braces.
-    loaded.put(mainPath, s"$source\n$QueryName: run {\n$formula\n} $bound\n")
-    val module = CompUtil.parseEverything_fromFile(A4Reporter.NOP, loaded, mainPath)
+    val module = extended(s"${fact(facts)}\n$QueryName: run {\n$formula\n} $bound")
     val command = module.getAllCommands.asScala
       .find(_.label == QueryName)
       .getOrElse(throw ModelError("could not build the query"))

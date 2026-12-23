@@ -12,7 +12,7 @@ import scala.jdk.CollectionConverters.*
 /** The tools through which the AI checks the model and drives the view. */
 object Mcp:
   private val Instructions =
-    """spec-maker shows an Alloy 6 state machine to the user in a browser and verifies it.
+    """spec-maker shows an Alloy 6 model to the user in a browser and verifies it.
       |Edit the .als file with your normal file tools; it is re-analyzed when it changes.
       |If no model is loaded, open one by calling check_model with its path.
       |Any model can be opened: its check and run commands are executed and their instances shown.

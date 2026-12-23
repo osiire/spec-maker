@@ -52,3 +52,9 @@ class AuthzAnalyzerSuite extends munit.FunSuite:
     val found = load(policy).find("some Decision.by and Request.action = Refund", 3, "q1")
     assertEquals(found.size, 3)
   }
+
+  test("lists every request when many instances show the same one") {
+    val noisy = analyze(policy + "\nabstract sig Extra {}\none sig E1, E2, E3, E4, E5, E6 extends Extra {}\none sig Noise { extra: Extra -> Extra }\n")
+    assertEquals(noisy.scenarios, analysis.scenarios)
+    assertEquals(noisy.problems, analysis.problems)
+  }

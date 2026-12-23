@@ -55,3 +55,11 @@ class DecisionAnalyzerSuite extends munit.FunSuite:
     assertEquals(data.cases.head.expected("Fee").str, "Standard")
     assertEquals(data.cases.count(_.undecided), 2)
   }
+
+  // An unrelated relation gives far more instances than there are inputs.
+  test("lists every input when many instances show the same one") {
+    val noisy = analyze(model + "\nabstract sig Extra {}\none sig E1, E2, E3, E4, E5, E6 extends Extra {}\none sig Noise { extra: Extra -> Extra }\n")
+    assertEquals(noisy.scenarios, analyze(model).scenarios)
+    assertEquals(noisy.problems, analyze(model).problems)
+    assertEquals(load(model + "\nabstract sig Extra {}\none sig E1, E2, E3, E4, E5, E6 extends Extra {}\none sig Noise { extra: Extra -> Extra }\n").find("some Input", 10, "q1").size, 8)
+  }
