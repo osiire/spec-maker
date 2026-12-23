@@ -2,7 +2,7 @@
   "mcpServers": {
     "spec-maker": {
       "command": "./spec-maker.sh",
-      "args": ["mcp", "examples/order.als"]
+      "args": ["mcp", "examples/order_state.als"]
     }
   }
 }

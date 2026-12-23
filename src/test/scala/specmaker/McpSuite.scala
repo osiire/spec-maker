@@ -19,10 +19,10 @@ class McpSuite extends munit.FunSuite:
     assertEquals(Mcp.analysisReport(session), Left(Session.NoModel))
     assertEquals(session.testData(), Left(Session.NoModel))
     assert(session.view("model").isNull)
-    session.open(Path.of("examples/order.als"))
+    session.open(Path.of("examples/order_state.als"))
     assert(Mcp.analysisReport(session).isRight)
   }
 
   test("keeps every scenario of a state machine") {
-    assertEquals(report("examples/order.als")("scenarios").arr.size, 2)
+    assertEquals(report("examples/order_state.als")("scenarios").arr.size, 2)
   }
