@@ -35,7 +35,7 @@ aside { grid-area: aside; display: grid; gap: 10px; grid-template-columns: repea
 aside section { overflow: auto; padding: 0 .75rem .5rem; }
 h2 { position: sticky; top: 0; z-index: 1; margin: 0 0 .4rem; padding: .7rem .25rem .35rem; background: var(--panel); font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 ul { list-style: none; padding: 0; margin: 0; }
-li { padding: .45rem .65rem; border-radius: 8px; margin-bottom: .3rem; }
+li { padding: .45rem .65rem; border-radius: 8px; margin-bottom: .3rem; overflow-wrap: anywhere; }
 .problem { background: var(--bad-soft); box-shadow: inset 3px 0 0 var(--bad); }
 .clickable { cursor: pointer; transition: background .12s; }
 .clickable:hover, li.active { background: var(--mark-soft); }
@@ -91,6 +91,8 @@ tr.active td { background: var(--mark-soft); }
 
 body.routing { grid-template-rows: auto auto minmax(0, 1fr) var(--panel-height, 19rem); }
 body.routing aside { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); }
+
+body.routing.ordered aside { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 3fr); }
 
 /* The permission matrix takes the place of the diagram. */
 #matrix { display: none; flex: 1; min-height: 0; overflow: auto; padding: .9rem 1rem; }

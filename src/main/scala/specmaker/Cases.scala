@@ -31,6 +31,15 @@ abstract class CaseModel(file: Path, source: String, scope: Option[Int], importe
 
   protected def position(value: String): Int = values.indexWhere(_._1 == value)
 
+  /** A condition as text: values of one property joined by `/`, properties by `&`. */
+  protected def describe(conditions: Vector[String]): String =
+    val sorted = conditions.sortBy(position)
+    sorted
+      .flatMap(v => values.find(_._1 == v).map(_._2))
+      .distinct
+      .map(property => sorted.filter(v => values.contains(v -> property)).mkString(" / "))
+      .mkString(" & ")
+
   protected def solve(formula: String): A4Solution = query(formula, scope.fold("")(n => s"for $n"))
 
   /** The tuples of `owner.field`, as names. */

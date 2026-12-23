@@ -41,6 +41,7 @@ signatures, default 3), `--port N` (default 4517). For the AI, add them to `args
 |---|---|---|---|---|
 | [State machine](#state-machine) | Which inputs lead to which state? | State diagram | Yes | `examples/order.als` |
 | [Routing](#routing) | Which path handles an input with these properties? | Flow diagram | Yes | `examples/order_routing.als` |
+| [Routing with loops](#routing-with-loops) | By what path, when work can be sent back? | Flow diagram | Yes | `examples/order_review.als` |
 | [Permissions](#permissions) | Who may do what, and in which state? | Matrix | Yes | `examples/order_authz.als` |
 | [Any other model](#any-other-model) | What satisfies it, and what breaks its rules? | Objects and links | No | `src/test/fixtures/order_authz.als` |
 
@@ -73,7 +74,21 @@ Chosen when the model has `sig Route` and `sig Step`. It needs:
 Every input the facts allow is listed. Choosing one highlights its path, and choosing a box
 or arrow lists the inputs that pass it. It reports broken rules, inputs no arrow takes,
 inputs two arrows take and arrows no input takes. It covers branching only: no loops,
-parallel work or waiting.
+parallel work or waiting. If work can be sent back, use the next kind.
+
+### Routing with loops
+
+Chosen when the model has `sig Visit`, `sig Step` and `sig Arrow`. It needs `Input`, `Step`
+and `Arrow` as above, and:
+
+- `writes` on `Step`: the values the step gives the input. With several values of one
+  property, such as approved and rejected, any one can come out each time
+- an ordered `sig Visit` (`open util/ordering[Visit]`) with `at`, `has` and `took`, and the
+  facts that say how an input moves; copy them from the example
+
+Each path of each input is listed and can be played step by step. It also reports loops that
+nothing can end. A loop that can turn out differently is followed twice and then cut. Paths
+are up to 20 steps, or `--steps` if that is more.
 
 ### Permissions
 

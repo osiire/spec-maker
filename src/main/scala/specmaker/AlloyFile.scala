@@ -29,6 +29,8 @@ object Engine:
   def load(file: Path, source: String, steps: Int, scope: Option[Int], imported: (Path, String) => Unit): Engine =
     val model = AlloyFile(file, source, imported)
     if model.hasSig("Grant") && model.hasSig("Request") then AuthzAnalyzer(file, source, scope, imported)
+    else if model.hasSig("Visit") && model.hasSig("Arrow") && model.hasSig("Step") then
+      PathAnalyzer(file, source, steps, scope, imported)
     else if model.hasSig("Route") && model.hasSig("Step") then RoutingAnalyzer(file, source, scope, imported)
     else if model.hasSig("Machine") then Analyzer(file, source, steps, scope, imported)
     else ObjectAnalyzer(file, source, steps, scope, imported)

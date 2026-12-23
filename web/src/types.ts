@@ -54,11 +54,14 @@ export interface RouteCase {
   values: { property: string; value: string }[];
   arrows: Arrow[];
   issues: string[];
+  /** The path in order, if work can go back; otherwise empty. */
+  visits: { step: string; wrote: string[]; arrow: Arrow | null }[];
+  looping: boolean;
 }
 
 export interface RoutingAnalysis {
   type: "routing";
-  steps: { id: string; kind: string }[];
+  steps: { id: string; kind: string; writes: string }[];
   arrows: Arrow[];
   properties: string[];
   rules: Rule[];

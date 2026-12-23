@@ -6,23 +6,36 @@ import java.nio.file.Path
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 
-case class RouteStep(id: String, kind: String):
-  def json: ujson.Obj = ujson.Obj("id" -> id, "kind" -> kind)
+/** `writes` describes the values the step can give the input. */
+case class RouteStep(id: String, kind: String, writes: String = ""):
+  def json: ujson.Obj = ujson.Obj("id" -> id, "kind" -> kind, "writes" -> writes)
 
 /** `when` describes the inputs that take the arrow; empty means all of them. */
 case class Arrow(from: String, to: String, when: String):
   def json: ujson.Obj = ujson.Obj("from" -> from, "to" -> to, "when" -> when)
 
-/** One input, the arrows that handle it, and what is wrong with that. */
+/** One step of an ordered path: what it wrote, and the arrow the input left by. */
+case class PathVisit(step: String, wrote: Vector[String], arrow: Option[Arrow]):
+  def json: ujson.Obj = ujson.Obj(
+    "step" -> step,
+    "wrote" -> strings(wrote),
+    "arrow" -> arrow.fold[ujson.Value](ujson.Null)(_.json)
+  )
+
+/** One input, the arrows that handle it, and what is wrong with that. `visits` give the
+  * order when work can go back; `looping` says the path was cut while going round.
+  */
 case class RouteCase(
     id: String,
     kind: String,
     values: Vector[(String, String)],
     arrows: Vector[Arrow],
-    issues: Vector[String]
+    issues: Vector[String],
+    visits: Vector[PathVisit] = Vector.empty,
+    looping: Boolean = false
 ) extends Found:
   def title: String = values.map(_._2).mkString(", ")
-  def length: Int = 1
+  def length: Int = visits.size.max(1)
 
   def json: ujson.Obj = ujson.Obj(
     "id" -> id,
@@ -30,7 +43,9 @@ case class RouteCase(
     "kind" -> kind,
     "values" -> ujson.Arr.from(values.map((property, value) => ujson.Obj("property" -> property, "value" -> value))),
     "arrows" -> ujson.Arr.from(arrows.map(_.json)),
-    "issues" -> strings(issues)
+    "issues" -> strings(issues),
+    "visits" -> ujson.Arr.from(visits.map(_.json)),
+    "looping" -> looping
   )
 
 case class RoutingAnalysis(
@@ -83,15 +98,7 @@ class RoutingAnalyzer(
     def ends(field: String) = tuples(any, "Arrow", field).map(t => t(0) -> t(1)).toMap
     val to = ends("to")
     val when = tuples(any, "Arrow", "when").groupMap(_(0))(_(1))
-    ends("from").map { (name, from) =>
-      val conditions = when.getOrElse(name, Vector.empty).sortBy(position)
-      val label = conditions
-        .map(v => values.find(_._1 == v).fold(v)(_._2))
-        .distinct
-        .map(property => conditions.filter(v => values.contains(v -> property)).mkString(" / "))
-        .mkString(" & ")
-      name -> Arrow(from, to(name), label)
-    }
+    ends("from").map((name, from) => name -> Arrow(from, to(name), describe(when.getOrElse(name, Vector.empty))))
 
   private type Values = Vector[(String, String)]
 

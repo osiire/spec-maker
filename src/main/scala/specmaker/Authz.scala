@@ -78,13 +78,7 @@ class AuthzAnalyzer(
     val atoms = singletons("Grant").map(s => short(s.label))
     val when = tuples(any, "Grant", "when").groupMap(_(0))(_(1))
     atoms.map { name =>
-      val conditions = when.getOrElse(name, Vector.empty).sortBy(position)
-      val label = conditions
-        .flatMap(v => values.find(_._1 == v).map(_._2))
-        .distinct
-        .map(property => conditions.filter(v => values.contains(v -> property)).mkString(" / "))
-        .mkString(" & ")
-      Grant(name, label)
+      Grant(name, describe(when.getOrElse(name, Vector.empty)))
     }
 
   private def read(solution: A4Solution): (AccessRequest, Vector[String]) =

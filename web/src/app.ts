@@ -69,6 +69,8 @@ const graph = cytoscape({
         "edge-distances": "intersection",
       },
     },
+    // Room for the values the step writes.
+    { selector: "node[?writes]", style: { width: 175, height: 56 } },
     { selector: "node.witness", style: { "border-color": colour("--mark"), "border-width": 4, height: 58 } },
     { selector: ".absent", style: { display: "none" } },
     // Routing: the shape tells the kind of step.
@@ -243,7 +245,7 @@ function renderGraph(current: View): void {
   }
   if (a?.type === "routing") {
     graph.add([
-      ...a.steps.map((s): ElementDefinition => ({ group: "nodes", data: { id: s.id, label: s.id }, classes: s.kind })),
+      ...a.steps.map((s): ElementDefinition => ({ group: "nodes", data: { id: s.id, label: s.id, writes: s.writes }, classes: s.kind })),
       ...a.arrows.map((x): ElementDefinition => ({
         group: "edges",
         data: { id: arrowId(x), source: x.from, target: x.to, label: x.when, from: x.from, input: x.when, to: x.to },
@@ -297,9 +299,21 @@ function renderRouteMarks(current: View): void {
     current.highlight.states.forEach((s) => graph.getElementById(s).addClass("highlight"));
     graph.nodes().forEach((node) => {
       const notes = current.notes.filter((n) => n.state === node.id()).map((n) => n.text);
-      node.data("label", [node.id(), ...notes].join("\n"));
+      const writes = node.data("writes") ? [`→ ${node.data("writes")}`] : [];
+      node.data("label", [node.id(), ...writes, ...notes].join("\n"));
     });
     if (!shown) return;
+    if (shown.visits.length) {
+      // An ordered path: what has been passed is outlined, and where the input is now is filled.
+      const at = current.shown?.step ?? 0;
+      shown.visits.slice(0, at).forEach((v) => {
+        graph.getElementById(v.step).addClass("highlight");
+        if (v.arrow) graph.getElementById(arrowId(v.arrow)).addClass("highlight");
+      });
+      const here = shown.visits[at];
+      if (here) graph.getElementById(here.step).addClass("current");
+      return;
+    }
     starts.forEach((s) => graph.getElementById(s.id).addClass("current"));
     shown.arrows.forEach((a) => {
       graph.getElementById(arrowId(a)).addClass("current");
@@ -395,12 +409,15 @@ function renderCases(current: View): void {
   const all = routeCases(current);
   const cases = passing(current);
   const head = el("tr");
-  head.append(...current.analysis.properties.map((p) => el("th", p)), el("th", "problem"));
+  const ordered = all.some((c) => c.visits.length);
+  document.body.classList.toggle("ordered", ordered);
+  head.append(...current.analysis.properties.map((p) => el("th", p)), ...(ordered ? [el("th", "path")] : []), el("th", "problem"));
   const rows = cases.map((c) => {
     const row = el("tr", "", "clickable");
     if (c.id === current.shown?.id) row.classList.add("active");
     if (c.issues.length) row.classList.add("bad");
     row.append(...c.values.map((v) => el("td", v.value)));
+    if (ordered) row.append(el("td", pathText(c)));
     row.append(el("td", c.issues.join(", ") || (c.kind === "query" ? "(query result)" : "")));
     row.onclick = () => show(c.id, 0);
     return row;
@@ -409,7 +426,7 @@ function renderCases(current: View): void {
   table.append(head, ...rows);
   const s = current.selection;
   const where = s?.kind === "object" ? s.object : s?.kind === "edge" ? `${s.from} → ${s.to}` : "";
-  const count = where ? `${cases.length} of ${all.length} inputs pass ${where}. Click the background to show all.` : "";
+  const count = where ? `${cases.length} of ${all.length} ${ordered ? "paths" : "inputs"} pass ${where}. Click the background to show all.` : "";
   byId("scenarios").replaceChildren(...(count ? [el("li", count, "muted")] : []), table);
 }
 
@@ -560,12 +577,44 @@ function renderRoutePlayer(current: View, player: HTMLElement): void {
     if (next) b.onclick = () => show(next.id, 0);
     return b;
   };
+  if (shown.visits.length) {
+    renderPath(current, player, shown);
+    return;
+  }
   const path = [shown.arrows[0]?.from, ...shown.arrows.map((a) => a.to)].filter(Boolean);
   player.replaceChildren(
     button("◀", index - 1, "Previous input"),
     button("▶", index + 1, "Next input"),
     el("strong", shown.values.map((v) => `${v.property}: ${v.value}`).join("   ")),
     el("span", `passes ${[...new Set(path)].join(", ")}`, "muted"),
+  );
+}
+
+const visitName = (v: RouteCase["visits"][number]) => (v.wrote.length ? `${v.step}: ${v.wrote.join(" / ")}` : v.step);
+
+const pathText = (c: RouteCase) => c.visits.map(visitName).join(" → ") + (c.looping ? " → …" : "");
+
+/** The visits of one path, to step through. */
+function renderPath(current: View, player: HTMLElement, shown: RouteCase): void {
+  const at = current.shown?.step ?? 0;
+  const button = (label: string, to: number, title: string) => {
+    const b = el("button", label);
+    b.title = title;
+    b.disabled = to < 0 || to >= shown.visits.length;
+    b.onclick = () => show(shown.id, to);
+    return b;
+  };
+  const chips: HTMLElement[] = shown.visits.map((v, i) => {
+    const chip = el("button", visitName(v), i === at ? "chip active" : "chip");
+    chip.onclick = () => show(shown.id, i);
+    return chip;
+  });
+  if (shown.looping) chips.push(el("span", "… goes round again", "muted"));
+  player.replaceChildren(
+    el("strong", shown.values.map((v) => `${v.property}: ${v.value}`).join("   "), "vars"),
+    button("◀", at - 1, "Previous step"),
+    button("▶", at + 1, "Next step"),
+    ...chips,
   );
 }
 
@@ -608,7 +657,7 @@ function render(): void {
     a?.type === "machine"
       ? `Diagram searched up to ${a.steps} steps, scope ${a.scope ?? "default"}`
       : a?.type === "routing"
-        ? `Routing of ${routeCases(view).length} inputs`
+        ? `Routing: ${routeCases(view).length} cases`
         : a?.type === "authz"
           ? `Permissions, ${accessCases(view).filter((c) => c.kind === "case").length} requests checked`
           : a
