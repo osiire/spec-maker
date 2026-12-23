@@ -1,6 +1,6 @@
 # spec-maker
 
-Design behaviour, flows and permissions together with an AI. You write the design in
+Design behaviour, flows, decisions and permissions together with an AI. You write the design in
 Alloy 6, the solver finds the cases, and a browser view that the AI can drive shows them.
 See [Supported models](#supported-models).
 
@@ -46,6 +46,7 @@ signatures, default 3), `--port N` (default 4517). For the AI, add them to `args
 |---|---|---|---|---|
 | [State machine](#state-machine) | Which inputs lead to which state? | State diagram | Yes | `examples/order.als` |
 | [Flow](#flow) | By what path is an input with these properties handled? | Flow diagram | Yes | `examples/order_flow.als` |
+| [Decision table](#decision-table) | What is decided for an input with these properties? | Table | Yes | `examples/shipping_decision.als` |
 | [Permissions](#permissions) | Who may do what, and in which state? | Matrix | Yes | `examples/order_authz.als` |
 | [Any other model](#any-other-model) | What satisfies it, and what breaks its rules? | Objects and links | No | `src/test/fixtures/order_authz.als` |
 
@@ -84,6 +85,20 @@ inputs two arrows take, loops that nothing can end and arrows no input takes. A 
 turn out differently is followed twice and then cut. Paths are up to 20 steps, or `--steps`
 if that is more. It does not cover parallel work or waiting.
 
+### Decision table
+
+Chosen when the model has `sig Rule`, `sig Decision` and `sig Input`. It needs:
+
+- `one sig Input` with a field for each property; the values of a property are `one sig`s
+  extending the same signature
+- `abstract sig Rule` with `when`, the values an input needs for the rule to apply, and `then`,
+  the values it decides, such as a fee or a delivery speed
+- `one sig Decision` with `by: set Rule`, and the facts that say which rules match
+
+The table has one row for each input: its properties, then what is decided, in columns of
+different colors. Choosing a row shows the rules that decide it. It reports broken rules, inputs no rule matches,
+inputs left without one of the outcomes, rules that disagree and rules that never apply.
+
 ### Permissions
 
 Chosen when the model has `sig Grant` and `sig Request`. It needs:
@@ -121,6 +136,7 @@ ambiguity puts its expected result in doubt: confirm it before writing it as a t
   the inputs it does not accept. The transition taken to break a rule is the last one of
   its counterexample.
 - Permissions: every request, with whether it is allowed.
+- Decision table: every input, with what is decided and by which rules.
 - Flow: every path of every input, with what its steps decide.
 
 ## Limits
@@ -134,9 +150,9 @@ State machines:
 - Only transitions caused by an input are drawn. A change without one is reported.
 - One state machine per model.
 
-Flows and permissions:
+Flows, decision tables and permissions:
 
-- Up to 2000 paths or requests are listed.
+- Up to 2000 paths, inputs or requests are listed.
 - A condition says what an input or request has, not what it lacks.
 - Rules look at one input or request at a time, not at a sequence of them.
 

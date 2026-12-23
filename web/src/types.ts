@@ -68,6 +68,26 @@ export interface FlowAnalysis {
   problems: Problem[];
 }
 
+/** One input of a decision table, and what the rules decide for it. */
+export interface DecisionCase {
+  id: string;
+  title: string;
+  kind: "case" | "query";
+  values: { property: string; value: string }[];
+  outcomes: { property: string; value: string }[];
+  rules: string[];
+  issues: string[];
+}
+
+export interface DecisionAnalysis {
+  type: "decision";
+  properties: string[];
+  outcomes: string[];
+  tableRules: { id: string; when: string; then: string }[];
+  rules: Rule[];
+  problems: Problem[];
+}
+
 /** Who asks to do what, and the grants that allow it; none means denied. */
 export interface AccessCase {
   id: string;
@@ -134,8 +154,8 @@ export interface View {
   model: string | null;
   source: string | null;
   error: string | null;
-  analysis: Analysis | ObjectAnalysis | FlowAnalysis | AuthzAnalysis | null;
-  scenarios: (Scenario | ObjectScenario | FlowCase | AccessCase)[];
+  analysis: Analysis | ObjectAnalysis | FlowAnalysis | DecisionAnalysis | AuthzAnalysis | null;
+  scenarios: (Scenario | ObjectScenario | FlowCase | DecisionCase | AccessCase)[];
   shown: { id: string; step: number } | null;
   highlight: { states: string[]; edges: Edge[] };
   notes: Note[];

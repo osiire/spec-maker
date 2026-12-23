@@ -92,12 +92,12 @@ tr.active td { background: var(--mark-soft); }
 body.flow { grid-template-rows: auto auto minmax(0, 1fr) var(--panel-height, 19rem); }
 body.flow aside { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 3fr); }
 
-/* The permission matrix takes the place of the diagram. */
+/* The permission matrix or decision table takes the place of the diagram. */
 #matrix { display: none; flex: 1; min-height: 0; overflow: auto; padding: .9rem 1rem; }
-body.authz #matrix { display: block; }
-body.authz #graph, body.authz #selection { display: none; }
-body.authz #player { display: block; max-height: 45%; overflow: auto; }
-body.authz { grid-template-rows: auto auto minmax(0, 1fr) var(--panel-height, 14rem); }
+body.tabular #matrix { display: block; }
+body.tabular #graph, body.tabular #selection { display: none; }
+body.tabular #player { display: block; max-height: 45%; overflow: auto; }
+body.tabular { grid-template-rows: auto auto minmax(0, 1fr) var(--panel-height, 14rem); }
 .picker { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .8rem; }
 .picker label { display: flex; align-items: center; gap: .3rem; padding: .2rem .7rem; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; cursor: pointer; }
 .picker label:has(:checked) { background: var(--mark-soft); border-color: #c7c9f7; color: var(--mark); }
@@ -114,3 +114,14 @@ body.authz { grid-template-rows: auto auto minmax(0, 1fr) var(--panel-height, 14
 .matrix td.marked { background: #dcdfff; }
 .matrix td.active { background: var(--mark); color: var(--on-mark); }
 .matrix tr.custom th { color: var(--mark); }
+
+/* A decision table: blue columns are the input, green ones what is decided. */
+.decision td { text-align: left; }
+.decision tr:first-child th { text-align: left; }
+.decision tr:first-child th.input { background: #d6e6ff; color: #1e4b8f; }
+.decision tr:first-child th.output { background: #cdeedd; color: var(--good); }
+.decision td.input { background: #eef5ff; }
+.decision td.output { background: var(--good-soft); font-weight: 600; }
+.decision tr.bad td:last-child { background: var(--bad-soft); color: var(--bad); }
+.decision tr.marked td { box-shadow: inset 0 2px 0 var(--mark), inset 0 -2px 0 var(--mark); }
+.decision tr.clickable:hover td, .decision tr.active td { background: var(--mark-soft); }

@@ -1,5 +1,6 @@
 import cytoscape, { type ElementDefinition } from "cytoscape";
 import dagre from "cytoscape-dagre";
+import { caseDetail, decisionCases, renderTable } from "./decision";
 import { accessCases, cellDetail, renderMatrix, type Cell, type Who } from "./matrix";
 import type { Arrow, Edge, Instance, ObjectScenario, FlowCase, Scenario, Selection, View } from "./types";
 
@@ -129,11 +130,23 @@ function renderAuthz(current: View): void {
   byId("player").replaceChildren(...cellDetail(current, current.analysis, chosenCell));
 }
 
-/** The grants of a policy, each highlighting the cells it allows when clicked. */
+function renderDecision(current: View): void {
+  if (current.analysis?.type !== "decision") return;
+  byId("matrix").replaceChildren(...renderTable(current, current.analysis, (id) => show(id, 0)));
+  byId("player").replaceChildren(...caseDetail(current, current.analysis));
+}
+
+/** The grants of a policy or the rules of a decision table, each highlighting what it applies to when clicked. */
 function renderGrants(current: View): void {
-  if (current.analysis?.type !== "authz") return;
+  const a = current.analysis;
+  const entries =
+    a?.type === "authz"
+      ? a.grants
+      : a?.type === "decision"
+        ? a.tableRules.map((r) => ({ id: r.id, when: `${r.when || "always"} → ${r.then}` }))
+        : [];
   byId("scenarios").replaceChildren(
-    ...current.analysis.grants.map((g) => {
+    ...entries.map((g) => {
       const on = current.highlight.states.includes(g.id);
       const item = el("li", "", on ? "clickable active" : "clickable");
       const notes = current.notes.filter((n) => n.state === g.id).map((n) => n.text);
@@ -370,8 +383,9 @@ function renderLists(current: View): void {
 
   const flow = current.analysis?.type === "flow";
   const authz = current.analysis?.type === "authz";
-  byId("scenarios-title").textContent = flow ? "Paths" : authz ? "Grants" : "Scenarios";
-  if (authz) {
+  const decision = current.analysis?.type === "decision";
+  byId("scenarios-title").textContent = flow ? "Paths" : authz ? "Grants" : decision ? "Table rules" : "Scenarios";
+  if (authz || decision) {
     renderGrants(current);
     return;
   }
@@ -511,7 +525,7 @@ resizer(byId("row-splitter"), "--panel-height", (e) =>
 
 function renderPlayer(current: View): void {
   const player = byId("player");
-  if (current.analysis?.type === "authz") return; // the matrix shows the chosen cell there
+  if (current.analysis?.type === "authz" || current.analysis?.type === "decision") return; // the table shows the chosen cell there
   if (current.analysis?.type === "flow") {
     renderPath(current, player);
     return;
@@ -621,6 +635,8 @@ function render(): void {
   byId("bound").textContent =
     a?.type === "machine"
       ? `Diagram searched up to ${a.steps} steps, scope ${a.scope ?? "default"}`
+      : a?.type === "decision"
+        ? `Decision table: ${decisionCases(view).filter((c) => c.kind === "case").length} inputs`
       : a?.type === "flow"
         ? `Flow: ${flowCases(view).length} paths`
         : a?.type === "authz"
@@ -636,11 +652,12 @@ function render(): void {
     document.body.classList.toggle("flow", a?.type === "flow");
     graph.resize(); // before renderGraph, which fits the diagram to the space left
   }
-  document.body.classList.toggle("authz", a?.type === "authz");
+  document.body.classList.toggle("tabular", a?.type === "authz" || a?.type === "decision");
   graph.resize();
   renderGraph(view);
   renderMarks(view);
   renderAuthz(view);
+  renderDecision(view);
   renderLists(view);
   renderPlayer(view);
   renderSelection();

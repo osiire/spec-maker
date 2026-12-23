@@ -22,7 +22,9 @@ object Mcp:
       |examples/order_flow.als.
       |A model with `one sig Request` (`relation`, `roles`, `action`, `state`), `sig Grant` (`when`) and
       |`one sig Decision` (`by`) is shown as a permission matrix; see examples/order_authz.als.
-      |For models other than state machines, highlight and annotate take step, grant or object ids
+      |A model with `one sig Input`, `sig Rule` (`when`, `then`) and `one sig Decision` (`by`) is shown as
+      |a decision table; see examples/shipping_decision.als.
+      |For models other than state machines, highlight and annotate take step, grant, rule or object ids
       |in place of state names.
       |State machine conventions: `abstract sig State` and `abstract sig Event` extended only by `one sig`s;
       |`one sig Machine` with `var state: one State` and `var input: lone Event`;
@@ -55,11 +57,11 @@ object Mcp:
 
   private val MaxListed = 20
 
-  /** Flows and policies have a case for every input, far too many for one reply.
+  /** Flows, decision tables and policies have a case for every input, far too many for one reply.
     * The reply keeps those a problem points to, then others with something wrong.
     */
   private def shorten(report: ujson.Obj): Unit =
-    if Set("flow", "authz")(report("type").str) then
+    if Set("flow", "decision", "authz")(report("type").str) then
       val all = report("scenarios").arr.toVector
       val pointedTo = report("problems").arr.flatMap(_("scenario").strOpt).toSet
       val (first, rest) = all.partition(c => pointedTo(c("id").str))
@@ -93,7 +95,7 @@ object Mcp:
   private def tools(session: Session): Seq[Tool] = Seq(
     Tool(
       "check_model",
-      "Analyze the model: broken rules (check commands) and example scenarios, plus transitions, dead ends and unreachable states for a state machine. For a flow or permission policy, only up to 20 cases with something wrong are listed; test_data gives all of them. Pass path to switch to another model file.",
+      "Analyze the model: broken rules (check commands) and example scenarios, plus transitions, dead ends and unreachable states for a state machine. For a flow, decision table or permission policy, only up to 20 cases with something wrong are listed; test_data gives all of them. Pass path to switch to another model file.",
       ujson.Obj("path" -> string("optional .als file to open")),
       Nil,
       args =>
@@ -131,6 +133,7 @@ object Mcp:
       """Ask the solver for cases satisfying an Alloy formula over the model's own names. The first one is shown to the user.
         |State machine, input sequences: `eventually Machine.state = Cancelled`.
         |Flow, paths: `Input.amount = High and #{v: Visit | v.at = Fix} = 1`.
+        |Decision table, inputs: `Input.total = Large and Free not in Decision.by.then`.
         |Permission matrix, requests: `some Decision.by and Request.action = Refund`.""".stripMargin,
       ujson.Obj("goal" -> string("Alloy 6 formula"), "count" -> integer("how many, 1 to 10, default 3")),
       Seq("goal"),

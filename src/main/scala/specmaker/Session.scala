@@ -179,7 +179,8 @@ class Session(initialFile: Option[Path], steps: Int, scope: Option[Int] = None):
     val objects = scenarios.collect { case s: ObjectScenario => s.instances.flatMap(_.nodes.map(_.id)) }.flatten
     val flowSteps = analysis.toVector.flatMap { case a: FlowAnalysis => a.steps.map(_.id); case _ => Nil }
     val grants = analysis.toVector.flatMap { case a: AuthzAnalysis => a.grants.map(_.id); case _ => Nil }
-    val known = machine.toVector.flatMap(_.states) ++ flowSteps ++ grants ++ objects
+    val tableRules = analysis.toVector.flatMap { case a: DecisionAnalysis => a.tableRules.map(_.id); case _ => Nil }
+    val known = machine.toVector.flatMap(_.states) ++ flowSteps ++ grants ++ tableRules ++ objects
     val knownEdges = machine.toVector.flatMap(_.edges)
     val bad = states.filterNot(known.contains) ++
       edges.filterNot(knownEdges.contains).map(e => s"${e.from} -${e.input}-> ${e.to}")
