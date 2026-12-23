@@ -89,10 +89,8 @@ tr.clickable:hover td { background: var(--mark-soft); }
 tr.bad td { color: var(--bad); }
 tr.active td { background: var(--mark-soft); }
 
-body.routing { grid-template-rows: auto auto minmax(0, 1fr) var(--panel-height, 19rem); }
-body.routing aside { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); }
-
-body.routing.ordered aside { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 3fr); }
+body.flow { grid-template-rows: auto auto minmax(0, 1fr) var(--panel-height, 19rem); }
+body.flow aside { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 3fr); }
 
 /* The permission matrix takes the place of the diagram. */
 #matrix { display: none; flex: 1; min-height: 0; overflow: auto; padding: .9rem 1rem; }

@@ -46,21 +46,21 @@ export interface Arrow {
   when: string;
 }
 
-/** One input and the arrows that handle it. */
-export interface RouteCase {
+/** One path of one input. */
+export interface FlowCase {
   id: string;
   title: string;
   kind: "case" | "query";
   values: { property: string; value: string }[];
   arrows: Arrow[];
   issues: string[];
-  /** The path in order, if work can go back; otherwise empty. */
+  /** The path in order. */
   visits: { step: string; wrote: string[]; arrow: Arrow | null }[];
   looping: boolean;
 }
 
-export interface RoutingAnalysis {
-  type: "routing";
+export interface FlowAnalysis {
+  type: "flow";
   steps: { id: string; kind: string; writes: string }[];
   arrows: Arrow[];
   properties: string[];
@@ -134,8 +134,8 @@ export interface View {
   model: string | null;
   source: string | null;
   error: string | null;
-  analysis: Analysis | ObjectAnalysis | RoutingAnalysis | AuthzAnalysis | null;
-  scenarios: (Scenario | ObjectScenario | RouteCase | AccessCase)[];
+  analysis: Analysis | ObjectAnalysis | FlowAnalysis | AuthzAnalysis | null;
+  scenarios: (Scenario | ObjectScenario | FlowCase | AccessCase)[];
   shown: { id: string; step: number } | null;
   highlight: { states: string[]; edges: Edge[] };
   notes: Note[];

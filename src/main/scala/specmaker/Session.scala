@@ -177,9 +177,9 @@ class Session(initialFile: Option[Path], steps: Int, scope: Option[Int] = None):
     val machine = analysis.collect { case a: Analysis => a }
     // Objects of other models can be highlighted and annotated like states.
     val objects = scenarios.collect { case s: ObjectScenario => s.instances.flatMap(_.nodes.map(_.id)) }.flatten
-    val routed = analysis.toVector.flatMap { case a: RoutingAnalysis => a.steps.map(_.id); case _ => Nil }
+    val flowSteps = analysis.toVector.flatMap { case a: FlowAnalysis => a.steps.map(_.id); case _ => Nil }
     val grants = analysis.toVector.flatMap { case a: AuthzAnalysis => a.grants.map(_.id); case _ => Nil }
-    val known = machine.toVector.flatMap(_.states) ++ routed ++ grants ++ objects
+    val known = machine.toVector.flatMap(_.states) ++ flowSteps ++ grants ++ objects
     val knownEdges = machine.toVector.flatMap(_.edges)
     val bad = states.filterNot(known.contains) ++
       edges.filterNot(knownEdges.contains).map(e => s"${e.from} -${e.input}-> ${e.to}")

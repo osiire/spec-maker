@@ -41,8 +41,8 @@ class TestDataSuite extends munit.FunSuite:
     assertEquals(data.cases.count(_.undecided), 4)
   }
 
-  test("gives the path of each input of a routing") {
-    val data = generate("examples/order_routing.als")
+  test("gives the paths of a flow") {
+    val data = generate("src/test/fixtures/branching.als")
     assertEquals(data.cases.size, 8)
     val reviewed = data.cases.find(c => c.input("amount").str == "High" && c.input("member").str == "Regular").get
     assertEquals(reviewed.expected("path").arr.map(_.str).toVector, Vector("Receive", "Review", "StandardShipping"))

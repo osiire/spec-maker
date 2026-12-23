@@ -1,4 +1,4 @@
-// Order review: work can be sent back, so an input passes steps in an order.
+// Order flow: which path does an input take? Work can be sent back, so an input passes steps in an order.
 
 open util/ordering[Visit]
 

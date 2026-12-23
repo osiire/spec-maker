@@ -1,6 +1,6 @@
 # spec-maker
 
-Design behaviour, routing and permissions together with an AI. You write the design in
+Design behaviour, flows and permissions together with an AI. You write the design in
 Alloy 6, the solver finds the cases, and a browser view that the AI can drive shows them.
 See [Supported models](#supported-models).
 
@@ -45,8 +45,7 @@ signatures, default 3), `--port N` (default 4517). For the AI, add them to `args
 | Model | Question it answers | Shown as | Test data | Example |
 |---|---|---|---|---|
 | [State machine](#state-machine) | Which inputs lead to which state? | State diagram | Yes | `examples/order.als` |
-| [Routing](#routing) | Which path handles an input with these properties? | Flow diagram | Yes | `examples/order_routing.als` |
-| [Routing with loops](#routing-with-loops) | By what path, when work can be sent back? | Flow diagram | Yes | `examples/order_review.als` |
+| [Flow](#flow) | By what path is an input with these properties handled? | Flow diagram | Yes | `examples/order_flow.als` |
 | [Permissions](#permissions) | Who may do what, and in which state? | Matrix | Yes | `examples/order_authz.als` |
 | [Any other model](#any-other-model) | What satisfies it, and what breaks its rules? | Objects and links | No | `src/test/fixtures/order_authz.als` |
 
@@ -66,34 +65,24 @@ Chosen when the model has `sig Machine`. It needs:
 `run` commands are example scenarios. It reports broken rules, dead ends, unreachable
 states, unused inputs, ambiguous inputs and changes without an input.
 
-### Routing
+### Flow
 
-Chosen when the model has `sig Route` and `sig Step`. It needs:
+Chosen when the model has `sig Visit`, `sig Step` and `sig Arrow`. It needs:
 
 - `one sig Input` with a field for each property; the values of a property are `one sig`s
   extending the same signature
 - `abstract sig Step`, with a step extending `Start` and steps extending `End`
-- `abstract sig Arrow` with `from`, `to` and `when`, the values an input needs to take it
-- `one sig Route` with `used: set Arrow`, and the facts that say which arrows an input uses
-
-Every input the facts allow is listed. Choosing one highlights its path, and choosing a box
-or arrow lists the inputs that pass it. It reports broken rules, inputs no arrow takes,
-inputs two arrows take and arrows no input takes. It covers branching only: no loops,
-parallel work or waiting. If work can be sent back, use the next kind.
-
-### Routing with loops
-
-Chosen when the model has `sig Visit`, `sig Step` and `sig Arrow`. It needs `Input`, `Step`
-and `Arrow` as above, and:
-
 - `writes` on `Step`: the values the step gives the input. With several values of one
   property, such as approved and rejected, any one can come out each time
+- `abstract sig Arrow` with `from`, `to` and `when`, the values an input needs to take it
 - an ordered `sig Visit` (`open util/ordering[Visit]`) with `at`, `has` and `took`, and the
   facts that say how an input moves; copy them from the example
 
-Each path of each input is listed and can be played step by step. It also reports loops that
-nothing can end. A loop that can turn out differently is followed twice and then cut. Paths
-are up to 20 steps, or `--steps` if that is more.
+Each path of each input the facts allow is listed and can be played step by step. Choosing a
+box or arrow lists the paths through it. It reports broken rules, inputs no arrow takes,
+inputs two arrows take, loops that nothing can end and arrows no input takes. A loop that can
+turn out differently is followed twice and then cut. Paths are up to 20 steps, or `--steps`
+if that is more. It does not cover parallel work or waiting.
 
 ### Permissions
 
@@ -132,7 +121,7 @@ ambiguity puts its expected result in doubt: confirm it before writing it as a t
   the inputs it does not accept. The transition taken to break a rule is the last one of
   its counterexample.
 - Permissions: every request, with whether it is allowed.
-- Routing: every input, with the path it takes.
+- Flow: every path of every input, with what its steps decide.
 
 ## Limits
 
@@ -145,9 +134,9 @@ State machines:
 - Only transitions caused by an input are drawn. A change without one is reported.
 - One state machine per model.
 
-Routing and permissions:
+Flows and permissions:
 
-- Up to 2000 inputs or requests are listed.
+- Up to 2000 paths or requests are listed.
 - A condition says what an input or request has, not what it lacks.
 - Rules look at one input or request at a time, not at a sequence of them.
 

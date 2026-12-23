@@ -16,11 +16,10 @@ object Mcp:
       |Edit the .als file with your normal file tools; it is re-analyzed when it changes.
       |If no model is loaded, open one by calling check_model with its path.
       |Any model can be opened: its check and run commands are executed and their instances shown.
-      |A model with `sig Machine` is shown as a state diagram instead. A model with `sig Step`,
-      |`sig Arrow` (fields `from`, `to`, `when`), `one sig Input` (a field per property) and `one sig Route`
-      |(`used: set Arrow`) shows which path handles each input; see examples/order_routing.als.
-      |If work can go back, `sig Step` (`writes`) and an ordered `sig Visit` (`at`, `has`, `took`) replace
-      |`Route`; see examples/order_review.als.
+      |A model with `sig Machine` is shown as a state diagram instead. A model with `sig Step` (`writes`),
+      |`sig Arrow` (fields `from`, `to`, `when`), `one sig Input` (a field per property) and an ordered
+      |`sig Visit` (`at`, `has`, `took`) is shown as a flow: the paths each input takes; see
+      |examples/order_flow.als.
       |A model with `one sig Request` (`relation`, `roles`, `action`, `state`), `sig Grant` (`when`) and
       |`one sig Decision` (`by`) is shown as a permission matrix; see examples/order_authz.als.
       |For models other than state machines, highlight and annotate take step, grant or object ids
@@ -56,11 +55,11 @@ object Mcp:
 
   private val MaxListed = 20
 
-  /** Routings and policies have a case for every input, far too many for one reply.
+  /** Flows and policies have a case for every input, far too many for one reply.
     * The reply keeps those a problem points to, then others with something wrong.
     */
   private def shorten(report: ujson.Obj): Unit =
-    if Set("routing", "authz")(report("type").str) then
+    if Set("flow", "authz")(report("type").str) then
       val all = report("scenarios").arr.toVector
       val pointedTo = report("problems").arr.flatMap(_("scenario").strOpt).toSet
       val (first, rest) = all.partition(c => pointedTo(c("id").str))
@@ -94,7 +93,7 @@ object Mcp:
   private def tools(session: Session): Seq[Tool] = Seq(
     Tool(
       "check_model",
-      "Analyze the model: broken rules (check commands) and example scenarios, plus transitions, dead ends and unreachable states for a state machine. For a routing or permission policy, only up to 20 cases with something wrong are listed; test_data gives all of them. Pass path to switch to another model file.",
+      "Analyze the model: broken rules (check commands) and example scenarios, plus transitions, dead ends and unreachable states for a state machine. For a flow or permission policy, only up to 20 cases with something wrong are listed; test_data gives all of them. Pass path to switch to another model file.",
       ujson.Obj("path" -> string("optional .als file to open")),
       Nil,
       args =>
@@ -131,8 +130,7 @@ object Mcp:
       "find_scenarios",
       """Ask the solver for cases satisfying an Alloy formula over the model's own names. The first one is shown to the user.
         |State machine, input sequences: `eventually Machine.state = Cancelled`.
-        |Routing, inputs: `Input.amount = High and Review in Route.used.to`.
-        |Routing with loops, paths: `#{v: Visit | v.at = Fix} = 1 and Ship in Visit.at`.
+        |Flow, paths: `Input.amount = High and #{v: Visit | v.at = Fix} = 1`.
         |Permission matrix, requests: `some Decision.by and Request.action = Refund`.""".stripMargin,
       ujson.Obj("goal" -> string("Alloy 6 formula"), "count" -> integer("how many, 1 to 10, default 3")),
       Seq("goal"),

@@ -7,13 +7,72 @@ import java.nio.file.Path
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 
-/** Routing where work can go back, so an input passes steps in an order: `one sig Input`,
-  * `sig Step` (with `writes`), `sig Arrow` with `from`, `to` and `when`, and an ordered
+/** `writes` describes the values the step can give the input. */
+case class FlowStep(id: String, kind: String, writes: String = ""):
+  def json: ujson.Obj = ujson.Obj("id" -> id, "kind" -> kind, "writes" -> writes)
+
+/** `when` describes the inputs that take the arrow; empty means all of them. */
+case class Arrow(from: String, to: String, when: String):
+  def json: ujson.Obj = ujson.Obj("from" -> from, "to" -> to, "when" -> when)
+
+/** One step of an ordered path: what it wrote, and the arrow the input left by. */
+case class PathVisit(step: String, wrote: Vector[String], arrow: Option[Arrow]):
+  def json: ujson.Obj = ujson.Obj(
+    "step" -> step,
+    "wrote" -> strings(wrote),
+    "arrow" -> arrow.fold[ujson.Value](ujson.Null)(_.json)
+  )
+
+/** One path of one input, and what is wrong with it. `arrows` are those it takes, `visits`
+  * give their order, and `looping` says the path was cut while going round.
+  */
+case class FlowCase(
+    id: String,
+    kind: String,
+    values: Vector[(String, String)],
+    arrows: Vector[Arrow],
+    issues: Vector[String],
+    visits: Vector[PathVisit],
+    looping: Boolean
+) extends Found:
+  def title: String = values.map(_._2).mkString(", ")
+  def length: Int = visits.size
+
+  def json: ujson.Obj = ujson.Obj(
+    "id" -> id,
+    "title" -> title,
+    "kind" -> kind,
+    "values" -> ujson.Arr.from(values.map((property, value) => ujson.Obj("property" -> property, "value" -> value))),
+    "arrows" -> ujson.Arr.from(arrows.map(_.json)),
+    "issues" -> strings(issues),
+    "visits" -> ujson.Arr.from(visits.map(_.json)),
+    "looping" -> looping
+  )
+
+case class FlowAnalysis(
+    steps: Vector[FlowStep],
+    arrows: Vector[Arrow],
+    properties: Vector[String],
+    rules: Vector[Rule],
+    problems: Vector[Problem],
+    scenarios: Vector[FlowCase]
+) extends Report:
+  def json: ujson.Obj = ujson.Obj(
+    "type" -> "flow",
+    "steps" -> ujson.Arr.from(steps.map(_.json)),
+    "arrows" -> ujson.Arr.from(arrows.map(_.json)),
+    "properties" -> strings(properties),
+    "rules" -> ujson.Arr.from(rules.map(_.json)),
+    "problems" -> ujson.Arr.from(problems.map(_.json))
+  )
+
+/** A flow of data: `one sig Input` whose fields are its properties, `sig Step` (with `writes`, and
+  * `Start` and `End` below it), `sig Arrow` with `from`, `to` and `when`, and an ordered
   * `sig Visit` with `at`, `has` and `took`. The model itself defines how an input moves.
   *
   * The solver lists every path the facts allow, up to a number of visits.
   */
-class PathAnalyzer(
+class FlowAnalyzer(
     file: Path,
     source: String,
     steps: Int,
@@ -37,11 +96,11 @@ class PathAnalyzer(
   private lazy val writes: Map[String, Vector[String]] =
     tuples(any, "Step", "writes").groupMap(_(0))(_(1)).map((step, vs) => step -> vs.sortBy(position))
 
-  private lazy val routeSteps: Vector[RouteStep] =
+  private lazy val flowSteps: Vector[FlowStep] =
     singletons("Step").map { s =>
       val kind = if s.parent.label == "this/Step" then s else s.parent
       val id = short(s.label)
-      RouteStep(id, short(kind.label), describe(writes.getOrElse(id, Vector.empty)))
+      FlowStep(id, short(kind.label), describe(writes.getOrElse(id, Vector.empty)))
     }
 
   private lazy val arrows: Map[String, Arrow] =
@@ -76,14 +135,14 @@ class PathAnalyzer(
   private def chooses(step: String): Boolean =
     writes.getOrElse(step, Vector.empty).groupBy(v => values.find(_._1 == v).map(_._2)).exists(_._2.size > 1)
 
-  private def toCase(id: String, kind: String, key: Key, issues: Vector[String]): RouteCase =
+  private def toCase(id: String, kind: String, key: Key, issues: Vector[String]): FlowCase =
     val (input, path) = key
     val visits = path.map { stop =>
       PathVisit(stop.step, writes.getOrElse(stop.step, Vector.empty).filter(stop.has.contains), stop.took.map(arrows))
     }
-    RouteCase(id, kind, input, visits.flatMap(_.arrow).distinct, issues, visits, repeats(path))
+    FlowCase(id, kind, input, visits.flatMap(_.arrow).distinct, issues, visits, repeats(path))
 
-  def find(goal: String, count: Int, idPrefix: String): Vector[RouteCase] =
+  def find(goal: String, count: Int, idPrefix: String): Vector[FlowCase] =
     paths(solve(goal), count).zipWithIndex.map((key, i) => toCase(s"$idPrefix-${i + 1}", "query", key, Vector.empty))
 
   private def bounded(command: Command): Command =
@@ -91,7 +150,7 @@ class PathAnalyzer(
     command.change(visit, true, Visits)
 
   override def testData(report: Report): Either[String, TestData] = report match
-    case a: RoutingAnalysis =>
+    case a: FlowAnalysis =>
       val cases = a.scenarios.map { c =>
         val input = ujson.Obj.from(c.values.map((property, value) => property -> ujson.Str(value)))
         // What a step decides is part of what a test has to set up.
@@ -102,11 +161,11 @@ class PathAnalyzer(
         if c.looping then expected("continues") = true
         TestCase("input", input, expected, c.issues)
       }
-      Right(TestData("routing", TestData.warnings(a.problems), cases))
-    case _ => Left("not the report of a routing")
+      Right(TestData("flow", TestData.warnings(a.problems), cases))
+    case _ => Left("not the report of a flow")
 
-  def analyze(): RoutingAnalysis =
-    if !routeSteps.exists(_.kind == "Start") then throw ModelError("the model needs a step that extends `Start`")
+  def analyze(): FlowAnalysis =
+    if !flowSteps.exists(_.kind == "Start") then throw ModelError("the model needs a step that extends `Start`")
     val all = paths(any, MaxCases).sortBy { (input, path) =>
       (input.map((_, v) => position(v)).mkString(","), path.size, path.map(s => s.step + s.has.mkString).mkString(","))
     }
@@ -128,7 +187,7 @@ class PathAnalyzer(
     // The same step with the same values leaving two ways means two arrows match there.
     val twoWays = all.flatMap(_._2).filter(_.took.isDefined).groupMap(state)(_.took.get)
       .filter((_, taken) => taken.distinct.size > 1).keySet
-    val ends = routeSteps.filter(_.kind == "End").map(_.id).toSet
+    val ends = flowSteps.filter(_.kind == "End").map(_.id).toSet
 
     def issues(path: Vector[Stop]): Vector[String] =
       val last = path.last
@@ -153,7 +212,7 @@ class PathAnalyzer(
       if found.nonEmpty then
         problems += Problem(kind, message(s"${found.size} of ${cases.size} paths"), Some(found.head.id))
     broken.keys.foreach(rule => report("rule-broken", s"breaks $rule", n => s"Rule $rule does not hold for $n"))
-    routeSteps.foreach { s =>
+    flowSteps.foreach { s =>
       report("gap", s"no arrow out of ${s.id}", n => s"No arrow out of ${s.id} is taken on $n")
       report("endless", s"never leaves the loop at ${s.id}", n => s"$n go round through ${s.id} for ever")
       report("overlap", s"two ways out of ${s.id}", n => s"Two arrows out of ${s.id} both match on $n")
@@ -165,4 +224,4 @@ class PathAnalyzer(
         problems += Problem("unused", s"No input takes the arrow ${a.from} → ${a.to}", None)
       }
 
-    RoutingAnalysis(routeSteps, arrows.values.toVector.distinct, properties, rules.result(), problems.result(), cases)
+    FlowAnalysis(flowSteps, arrows.values.toVector.distinct, properties, rules.result(), problems.result(), cases)

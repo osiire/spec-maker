@@ -1,7 +1,7 @@
 import cytoscape, { type ElementDefinition } from "cytoscape";
 import dagre from "cytoscape-dagre";
 import { accessCases, cellDetail, renderMatrix, type Cell, type Who } from "./matrix";
-import type { Arrow, Edge, Instance, ObjectScenario, RouteCase, Scenario, Selection, View } from "./types";
+import type { Arrow, Edge, Instance, ObjectScenario, FlowCase, Scenario, Selection, View } from "./types";
 
 cytoscape.use(dagre);
 
@@ -73,7 +73,7 @@ const graph = cytoscape({
     { selector: "node[?writes]", style: { width: 175, height: 56 } },
     { selector: "node.witness", style: { "border-color": colour("--mark"), "border-width": 4, height: 58 } },
     { selector: ".absent", style: { display: "none" } },
-    // Routing: the shape tells the kind of step.
+    // Flow: the shape tells the kind of step.
     { selector: "node.Start", style: { shape: "ellipse", width: 100, "underlay-shape": "ellipse" } },
     { selector: "node.End", style: { shape: "round-rectangle", "border-style": "double", "border-width": 6, width: 150 } },
     { selector: ".highlight", style: { "border-color": colour("--mark"), "line-color": colour("--mark"), "target-arrow-color": colour("--mark"), width: 4 } },
@@ -150,19 +150,19 @@ function renderGrants(current: View): void {
 graph.on("tap", "node", (event) => {
   const id: string = event.target.id();
   select(isMachine() ? { kind: "state", state: id } : { kind: "object", object: id });
-  if (view?.analysis?.type === "routing") render();
+  if (view?.analysis?.type === "flow") render();
 });
 graph.on("tap", "edge", (event) => {
   const type = view?.analysis?.type;
-  if (type !== "machine" && type !== "routing") return;
+  if (type !== "machine" && type !== "flow") return;
   const { from, input, to } = event.target.data();
   select({ kind: "edge", from, input, to });
-  if (type === "routing") render();
+  if (type === "flow") render();
 });
 graph.on("tap", (event) => {
   if (event.target !== graph) return;
   select(null);
-  if (view?.analysis?.type === "routing") render();
+  if (view?.analysis?.type === "flow") render();
 });
 
 const shownScenario = (): Scenario | undefined => {
@@ -172,15 +172,15 @@ const shownScenario = (): Scenario | undefined => {
 
 const arrowId = (a: Arrow) => `${a.from}|${a.when}|${a.to}`;
 
-const routeCases = (current: View): RouteCase[] => current.scenarios.filter((s): s is RouteCase => "values" in s);
+const flowCases = (current: View): FlowCase[] => current.scenarios.filter((s): s is FlowCase => "values" in s);
 
-const shownCase = (current: View): RouteCase | undefined => routeCases(current).find((c) => c.id === current.shown?.id);
+const shownCase = (current: View): FlowCase | undefined => flowCases(current).find((c) => c.id === current.shown?.id);
 
-/** The inputs that pass through the selected box or arrow; all of them if nothing is selected. */
-function passing(current: View): RouteCase[] {
+/** The paths that pass through the selected box or arrow; all of them if nothing is selected. */
+function passing(current: View): FlowCase[] {
   const s = current.selection;
-  const starts = current.analysis?.type === "routing" ? current.analysis.steps.filter((x) => x.kind === "Start") : [];
-  return routeCases(current).filter((c) =>
+  const starts = current.analysis?.type === "flow" ? current.analysis.steps.filter((x) => x.kind === "Start") : [];
+  return flowCases(current).filter((c) =>
     s?.kind === "object"
       ? starts.some((x) => x.id === s.object) || c.arrows.some((a) => a.to === s.object)
       : s?.kind === "edge"
@@ -234,7 +234,7 @@ function renderGraph(current: View): void {
   // Objects are laid out once per scenario, so that they stay put between steps.
   const instances = a?.type === "objects" ? playing(current)?.scenario.instances : undefined;
   const shape =
-    a?.type === "machine" ? [a.states, a.initial, a.finals, a.edges] : a?.type === "routing" ? [a.steps, a.arrows] : instances;
+    a?.type === "machine" ? [a.states, a.initial, a.finals, a.edges] : a?.type === "flow" ? [a.steps, a.arrows] : instances;
   const signature = JSON.stringify(shape ?? null);
   if (signature === drawn) return;
   drawn = signature;
@@ -243,7 +243,7 @@ function renderGraph(current: View): void {
     graph.add(allElements(instances));
     layout();
   }
-  if (a?.type === "routing") {
+  if (a?.type === "flow") {
     graph.add([
       ...a.steps.map((s): ElementDefinition => ({ group: "nodes", data: { id: s.id, label: s.id, writes: s.writes }, classes: s.kind })),
       ...a.arrows.map((x): ElementDefinition => ({
@@ -290,10 +290,9 @@ function renderObjects(current: View): void {
   });
 }
 
-/** Highlights the path of the input on screen. */
-function renderRouteMarks(current: View): void {
+/** Highlights the path on screen. */
+function renderFlowMarks(current: View): void {
   const shown = shownCase(current);
-  const starts = current.analysis?.type === "routing" ? current.analysis.steps.filter((s) => s.kind === "Start") : [];
   graph.batch(() => {
     graph.elements().removeClass("highlight current");
     current.highlight.states.forEach((s) => graph.getElementById(s).addClass("highlight"));
@@ -303,28 +302,20 @@ function renderRouteMarks(current: View): void {
       node.data("label", [node.id(), ...writes, ...notes].join("\n"));
     });
     if (!shown) return;
-    if (shown.visits.length) {
-      // An ordered path: what has been passed is outlined, and where the input is now is filled.
-      const at = current.shown?.step ?? 0;
-      shown.visits.slice(0, at).forEach((v) => {
-        graph.getElementById(v.step).addClass("highlight");
-        if (v.arrow) graph.getElementById(arrowId(v.arrow)).addClass("highlight");
-      });
-      const here = shown.visits[at];
-      if (here) graph.getElementById(here.step).addClass("current");
-      return;
-    }
-    starts.forEach((s) => graph.getElementById(s.id).addClass("current"));
-    shown.arrows.forEach((a) => {
-      graph.getElementById(arrowId(a)).addClass("current");
-      graph.getElementById(a.to).addClass("current");
+    // What has been passed is outlined, and where the input is now is filled.
+    const at = current.shown?.step ?? 0;
+    shown.visits.slice(0, at).forEach((v) => {
+      graph.getElementById(v.step).addClass("highlight");
+      if (v.arrow) graph.getElementById(arrowId(v.arrow)).addClass("highlight");
     });
+    const here = shown.visits[at];
+    if (here) graph.getElementById(here.step).addClass("current");
   });
 }
 
 function renderMarks(current: View): void {
-  if (current.analysis?.type === "routing") {
-    renderRouteMarks(current);
+  if (current.analysis?.type === "flow") {
+    renderFlowMarks(current);
     return;
   }
   if (current.analysis?.type !== "machine") {
@@ -377,14 +368,14 @@ function renderLists(current: View): void {
   const none = current.analysis ? "None found" : "Not checked";
   byId("problems").replaceChildren(...(problems.length ? problems : [el("li", none, "muted")]));
 
-  const routing = current.analysis?.type === "routing";
+  const flow = current.analysis?.type === "flow";
   const authz = current.analysis?.type === "authz";
-  byId("scenarios-title").textContent = routing ? "Inputs" : authz ? "Grants" : "Scenarios";
+  byId("scenarios-title").textContent = flow ? "Paths" : authz ? "Grants" : "Scenarios";
   if (authz) {
     renderGrants(current);
     return;
   }
-  if (routing) {
+  if (flow) {
     renderCases(current);
     return;
   }
@@ -403,21 +394,19 @@ function renderLists(current: View): void {
   );
 }
 
-/** A table of inputs, one column per property, with what is wrong with each. */
+/** A table of paths, one column per property of the input, with what is wrong with each. */
 function renderCases(current: View): void {
-  if (current.analysis?.type !== "routing") return;
-  const all = routeCases(current);
+  if (current.analysis?.type !== "flow") return;
+  const all = flowCases(current);
   const cases = passing(current);
   const head = el("tr");
-  const ordered = all.some((c) => c.visits.length);
-  document.body.classList.toggle("ordered", ordered);
-  head.append(...current.analysis.properties.map((p) => el("th", p)), ...(ordered ? [el("th", "path")] : []), el("th", "problem"));
+  head.append(...current.analysis.properties.map((p) => el("th", p)), el("th", "path"), el("th", "problem"));
   const rows = cases.map((c) => {
     const row = el("tr", "", "clickable");
     if (c.id === current.shown?.id) row.classList.add("active");
     if (c.issues.length) row.classList.add("bad");
     row.append(...c.values.map((v) => el("td", v.value)));
-    if (ordered) row.append(el("td", pathText(c)));
+    row.append(el("td", pathText(c)));
     row.append(el("td", c.issues.join(", ") || (c.kind === "query" ? "(query result)" : "")));
     row.onclick = () => show(c.id, 0);
     return row;
@@ -426,7 +415,7 @@ function renderCases(current: View): void {
   table.append(head, ...rows);
   const s = current.selection;
   const where = s?.kind === "object" ? s.object : s?.kind === "edge" ? `${s.from} → ${s.to}` : "";
-  const count = where ? `${cases.length} of ${all.length} ${ordered ? "paths" : "inputs"} pass ${where}. Click the background to show all.` : "";
+  const count = where ? `${cases.length} of ${all.length} paths pass ${where}. Click the background to show all.` : "";
   byId("scenarios").replaceChildren(...(count ? [el("li", count, "muted")] : []), table);
 }
 
@@ -523,8 +512,8 @@ resizer(byId("row-splitter"), "--panel-height", (e) =>
 function renderPlayer(current: View): void {
   const player = byId("player");
   if (current.analysis?.type === "authz") return; // the matrix shows the chosen cell there
-  if (current.analysis?.type === "routing") {
-    renderRoutePlayer(current, player);
+  if (current.analysis?.type === "flow") {
+    renderPath(current, player);
     return;
   }
   if (current.analysis?.type === "objects") {
@@ -561,41 +550,17 @@ function renderPlayer(current: View): void {
   );
 }
 
-function renderRoutePlayer(current: View, player: HTMLElement): void {
-  const shown = shownCase(current);
-  if (!shown) {
-    player.replaceChildren(el("span", "Choose an input below to see its path, or a box or arrow to see its inputs.", "muted"));
-    return;
-  }
-  const cases = passing(current);
-  const index = cases.findIndex((c) => c.id === shown.id);
-  const button = (label: string, to: number, title: string) => {
-    const b = el("button", label);
-    b.title = title;
-    const next = cases[to];
-    b.disabled = !next;
-    if (next) b.onclick = () => show(next.id, 0);
-    return b;
-  };
-  if (shown.visits.length) {
-    renderPath(current, player, shown);
-    return;
-  }
-  const path = [shown.arrows[0]?.from, ...shown.arrows.map((a) => a.to)].filter(Boolean);
-  player.replaceChildren(
-    button("◀", index - 1, "Previous input"),
-    button("▶", index + 1, "Next input"),
-    el("strong", shown.values.map((v) => `${v.property}: ${v.value}`).join("   ")),
-    el("span", `passes ${[...new Set(path)].join(", ")}`, "muted"),
-  );
-}
+const visitName = (v: FlowCase["visits"][number]) => (v.wrote.length ? `${v.step}: ${v.wrote.join(" / ")}` : v.step);
 
-const visitName = (v: RouteCase["visits"][number]) => (v.wrote.length ? `${v.step}: ${v.wrote.join(" / ")}` : v.step);
-
-const pathText = (c: RouteCase) => c.visits.map(visitName).join(" → ") + (c.looping ? " → …" : "");
+const pathText = (c: FlowCase) => c.visits.map(visitName).join(" → ") + (c.looping ? " → …" : "");
 
 /** The visits of one path, to step through. */
-function renderPath(current: View, player: HTMLElement, shown: RouteCase): void {
+function renderPath(current: View, player: HTMLElement): void {
+  const shown = shownCase(current);
+  if (!shown) {
+    player.replaceChildren(el("span", "Choose a path below to play it, or a box or arrow to see the paths through it.", "muted"));
+    return;
+  }
   const at = current.shown?.step ?? 0;
   const button = (label: string, to: number, title: string) => {
     const b = el("button", label);
@@ -656,8 +621,8 @@ function render(): void {
   byId("bound").textContent =
     a?.type === "machine"
       ? `Diagram searched up to ${a.steps} steps, scope ${a.scope ?? "default"}`
-      : a?.type === "routing"
-        ? `Routing: ${routeCases(view).length} cases`
+      : a?.type === "flow"
+        ? `Flow: ${flowCases(view).length} paths`
         : a?.type === "authz"
           ? `Permissions, ${accessCases(view).filter((c) => c.kind === "case").length} requests checked`
           : a
@@ -666,9 +631,9 @@ function render(): void {
   byId("error").textContent = view.error ? view.error + (view.analysis ? "\n(showing the last version that worked)" : "") : "";
   renderCode(view);
   const legend = byId("legend");
-  if (legend.hidden === (a?.type === "routing")) {
-    legend.hidden = a?.type !== "routing";
-    document.body.classList.toggle("routing", a?.type === "routing");
+  if (legend.hidden === (a?.type === "flow")) {
+    legend.hidden = a?.type !== "flow";
+    document.body.classList.toggle("flow", a?.type === "flow");
     graph.resize(); // before renderGraph, which fits the diagram to the space left
   }
   document.body.classList.toggle("authz", a?.type === "authz");
