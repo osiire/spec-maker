@@ -112,6 +112,95 @@ class Analyzer(
       if found.size < count then solution = solution.next()
     found.values.toVector
 
+  /** A run from a start that takes `edge` last, without the steps where nothing happens. */
+  private def runThrough(edge: Edge): Option[Vector[Step]] =
+    val solution = solve(
+      s"eventually (Machine.state = ${edge.from} and Machine.input = ${edge.input} and Machine.state' = ${edge.to})"
+    )
+    Option.when(solution.satisfiable)(solution).flatMap { s =>
+      val all = trace(s)
+      all.indices
+        .find(i => all(i).state == edge.from && all(i).input.contains(edge.input) && all(after(s, i)).state == edge.to)
+        .map { i =>
+          val upTo = all.take(i + 1) :+ all(after(s, i)).copy(input = None)
+          upTo.zipWithIndex.collect {
+            case (now, k) if k == upTo.size - 1 || now.input.isDefined ||
+                  now.state != upTo(k + 1).state || now.vars != upTo(k + 1).vars => now
+          }
+        }
+    }
+
+  private def taken(run: Vector[Step]): Vector[Edge] =
+    run.zip(run.drop(1)).flatMap((now, next) => now.input.map(Edge(now.state, _, next.state)))
+
+  override def testData(report: Report): Either[String, TestData] = report match
+    case a: Analysis => Right(machineTests(a))
+    case _ => Left("not the report of a state machine")
+
+  private def machineTests(analysis: Analysis): TestData =
+    val warnings = Vector.newBuilder[String]
+    warnings ++= TestData.warnings(analysis.problems)
+    warnings += "A rejected input means the model has no transition for it: check how the system should respond"
+    warnings += s"Runs and accepted inputs are searched up to $steps steps"
+
+    var runs = Vector.empty[Vector[Step]]
+    var covered = Set.empty[Edge]
+    analysis.edges.foreach { edge =>
+      if !covered(edge) then
+        runThrough(edge) match
+          case Some(run) =>
+            runs :+= run
+            covered ++= taken(run)
+          case None => warnings += s"No run found for ${edge.from} -${edge.input}-> ${edge.to}"
+    }
+    // Starting states that nothing leads out of still have inputs to reject.
+    analysis.initial.filterNot(s => runs.exists(_.head.state == s)).foreach { s =>
+      val solution = solve(s"Machine.state = $s")
+      if solution.satisfiable then runs :+= Vector(snapshot(solution, 0).copy(input = None))
+    }
+    // A run that another one begins with adds nothing.
+    def key(run: Vector[Step]) = (run.head.state, taken(run))
+    runs = runs.filterNot { run =>
+      runs.exists(other => other.size > run.size && key(other)._1 == key(run)._1 && key(other)._2.startsWith(key(run)._2))
+    }
+
+    // The last transition of a counterexample is taken to be the one that breaks the rule.
+    val suspect: Map[Edge, String] = analysis.scenarios
+      .filter(_.id.startsWith("check-"))
+      .flatMap(s => taken(s.steps).lastOption.map(_ -> s"${s.title.stripPrefix("Counterexample to ")} is broken"))
+      .toMap
+    val ambiguous = analysis.edges.groupBy(e => (e.from, e.input)).filter(_._2.size > 1).keySet
+
+    def doubts(run: Vector[Step]): Vector[String] =
+      taken(run).flatMap { e =>
+        suspect.get(e).map(why => s"$why at ${e.input} from ${e.from}") ++
+          Option.when(ambiguous(e.from -> e.input))(s"${e.input} in ${e.from} has more than one result")
+      }.distinct
+
+    def start(run: Vector[Step], more: Option[String] = None): ujson.Obj =
+      val input = ujson.Obj("initialState" -> run.head.state)
+      if run.head.vars.nonEmpty then input("initialData") = data(run.head)
+      input("inputs") = strings(run.flatMap(_.input) ++ more)
+      input
+    def data(step: Step) = ujson.Obj.from(step.vars.map((k, v) => k -> ujson.Str(v)))
+
+    val sequences = runs.filter(_.size > 1).map { run =>
+      val expected = ujson.Obj("states" -> strings(run.tail.map(_.state)))
+      if run.head.vars.nonEmpty then expected("data") = ujson.Arr.from(run.tail.map(data))
+      TestCase("sequence", start(run), expected, doubts(run))
+    }
+
+    // The shortest way found to each state, to try the inputs it does not accept.
+    val reach = runs.flatMap(run => run.indices.map(i => run.take(i + 1))).groupBy(_.last.state)
+    val rejected = states.filter(reach.contains).flatMap { state =>
+      val way = reach(state).minBy(_.size)
+      val prefix = way.init :+ way.last.copy(input = None)
+      events.filterNot(e => analysis.edges.exists(edge => edge.from == state && edge.input == e)).map { event =>
+        TestCase("rejected", start(prefix, Some(event)), ujson.Obj("rejected" -> event, "state" -> state), doubts(prefix))
+      }
+    }
+    TestData("machine", warnings.result(), sequences ++ rejected)
+
   /** What the diagram shows: reached by searching for traces that add something new. */
   private case class Graph(initial: Vector[String], finals: Vector[String], edges: Vector[Edge], complete: Boolean)
 

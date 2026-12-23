@@ -20,11 +20,16 @@ trait Engine:
   /** Up to `count` different scenarios satisfying the Alloy formula `goal`. */
   def find(goal: String, count: Int, idPrefix: String): Vector[Found]
 
+  /** Tests for an implementation of the model, from the `report` this engine made. */
+  def testData(report: Report): Either[String, TestData] =
+    Left("test data is made for state machines, routings and permission policies only")
+
 object Engine:
-  /** `sig Route` makes a routing diagram, `sig Machine` a state machine; any other model is shown as objects. */
+  /** `sig Grant` a permission matrix, `sig Route` a routing diagram, `sig Machine` a state machine; any other model is shown as objects. */
   def load(file: Path, source: String, steps: Int, scope: Option[Int], imported: (Path, String) => Unit): Engine =
     val model = AlloyFile(file, source, imported)
-    if model.hasSig("Route") && model.hasSig("Step") then RoutingAnalyzer(file, source, scope, imported)
+    if model.hasSig("Grant") && model.hasSig("Request") then AuthzAnalyzer(file, source, scope, imported)
+    else if model.hasSig("Route") && model.hasSig("Step") then RoutingAnalyzer(file, source, scope, imported)
     else if model.hasSig("Machine") then Analyzer(file, source, steps, scope, imported)
     else ObjectAnalyzer(file, source, steps, scope, imported)
 

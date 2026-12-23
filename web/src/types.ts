@@ -65,6 +65,30 @@ export interface RoutingAnalysis {
   problems: Problem[];
 }
 
+/** Who asks to do what, and the grants that allow it; none means denied. */
+export interface AccessCase {
+  id: string;
+  title: string;
+  kind: "case" | "query";
+  relation: string;
+  roles: string[];
+  action: string;
+  state: string;
+  grants: string[];
+  issues: string[];
+}
+
+export interface AuthzAnalysis {
+  type: "authz";
+  relations: string[];
+  roles: string[];
+  actions: string[];
+  states: string[];
+  grants: { id: string; when: string }[];
+  rules: Rule[];
+  problems: Problem[];
+}
+
 export interface Rule {
   name: string;
   holds: boolean;
@@ -100,14 +124,15 @@ export type Selection =
   | { kind: "state"; state: string }
   | ({ kind: "edge" } & Edge)
   | { kind: "object"; object: string }
+  | { kind: "cell"; relation: string; roles: string[]; action: string }
   | null;
 
 export interface View {
   model: string;
   source: string | null;
   error: string | null;
-  analysis: Analysis | ObjectAnalysis | RoutingAnalysis | null;
-  scenarios: (Scenario | ObjectScenario | RouteCase)[];
+  analysis: Analysis | ObjectAnalysis | RoutingAnalysis | AuthzAnalysis | null;
+  scenarios: (Scenario | ObjectScenario | RouteCase | AccessCase)[];
   shown: { id: string; step: number } | null;
   highlight: { states: string[]; edges: Edge[] };
   notes: Note[];

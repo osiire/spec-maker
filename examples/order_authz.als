@@ -1,38 +1,63 @@
-// Sketch: who may do what to an order.
-// Plain Alloy: spec-maker shows its rules and counterexamples as objects.
+// Who may do what to an order, depending on its state.
 
-abstract sig Role {}
+// ---- The values ------------------------------------------------------------
+
+abstract sig Value {}
+abstract sig Relation, Role, Action, State extends Value {}
+one sig Owner, Other extends Relation {}           // is it the user's own order?
 one sig Support, Warehouse, Finance extends Role {}
-
-// Anyone can be a customer; staff also hold roles.
-sig User { roles: set Role }
-
-abstract sig State {}
+one sig View, Pay, Cancel, Ship, Refund extends Action {}
 one sig Created, Paid, Shipped, Delivered, Cancelled extends State {}
 
-sig Order { owner: one User, state: one State }
+// ---- A request -------------------------------------------------------------
 
-abstract sig Action {}
-one sig View, Pay, Cancel, Ship, Refund extends Action {}
-
-// The whole policy. Anything not listed here is denied.
-pred allowed[u: User, a: Action, o: Order] {
-     (a = View   and (u = o.owner or some u.roles))
-  or (a = Pay    and u = o.owner and o.state = Created)
-  or (a = Cancel and (u = o.owner or Support in u.roles) and o.state in Created + Paid)
-  or (a = Ship   and Warehouse in u.roles and o.state = Paid)
-  or (a = Refund and Finance in u.roles and u != o.owner and o.state = Cancelled)
+one sig Request {
+  relation: one Relation,
+  roles: set Role,          // staff may hold several; customers have none
+  action: one Action,
+  state: one State
 }
 
-// Rules the policy should satisfy.
+// ---- The policy ------------------------------------------------------------
+
+// A grant allows the requests that match `when`. Anything no grant matches is denied.
+abstract sig Grant { when: set Value }
+one sig OwnerViews     extends Grant {} { when = Owner + View }
+one sig StaffViews     extends Grant {} { when = Support + Warehouse + Finance + View }
+one sig OwnerPays      extends Grant {} { when = Owner + Pay + Created }
+one sig OwnerCancels   extends Grant {} { when = Owner + Cancel + Created + Paid }
+one sig SupportCancels extends Grant {} { when = Support + Cancel + Created + Paid }
+one sig WarehouseShips extends Grant {} { when = Warehouse + Ship + Paid }
+one sig FinanceRefunds extends Grant {} { when = Finance + Other + Refund + Cancelled }
+
+// Values of one property are alternatives; every property named must match.
+// Holding any one of the named roles is enough.
+pred matches[g: Grant] {
+  some g.when & Relation implies Request.relation in g.when
+  some g.when & Role implies some Request.roles & g.when
+  some g.when & Action implies Request.action in g.when
+  some g.when & State implies Request.state in g.when
+}
+
+one sig Decision { by: set Grant }
+
+fact deciding { Decision.by = { g: Grant | matches[g] } }
+
+// ---- Rules -----------------------------------------------------------------
+
 assert strangersCanDoNothing {
-  all u: User, o: Order, a: Action | (u != o.owner and no u.roles) implies not allowed[u, a, o]
+  (Request.relation = Other and no Request.roles) implies no Decision.by
 }
-assert nobodyRefundsTheirOwnOrder {
-  all o: Order | not allowed[o.owner, Refund, o]
-}
-check strangersCanDoNothing for 4
-check nobodyRefundsTheirOwnOrder for 4
+check strangersCanDoNothing
 
-// Make sure the rules above are not satisfied just because no refund is possible.
-run someoneCanRefund { some u: User, o: Order | allowed[u, Refund, o] } for 4
+assert nobodyRefundsTheirOwnOrder {
+  (Request.relation = Owner and Request.action = Refund) implies no Decision.by
+}
+check nobodyRefundsTheirOwnOrder
+
+// Whoever can refund must not also be able to cancel other people's orders.
+assert refundersCannotCancelForSoD {
+  (Finance in Request.roles and Request.relation = Other and Request.action = Cancel)
+    implies no Decision.by
+}
+check refundersCannotCancelForSoD

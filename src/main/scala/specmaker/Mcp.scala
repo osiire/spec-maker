@@ -18,7 +18,9 @@ object Mcp:
       |A model with `sig Machine` is shown as a state diagram instead. A model with `sig Step`,
       |`sig Arrow` (fields `from`, `to`, `when`), `one sig Input` (a field per property) and `one sig Route`
       |(`used: set Arrow`) shows which path handles each input; see examples/order_routing.als.
-      |For models other than state machines, highlight and annotate take step or object ids
+      |A model with `one sig Request` (`relation`, `roles`, `action`, `state`), `sig Grant` (`when`) and
+      |`one sig Decision` (`by`) is shown as a permission matrix; see examples/order_authz.als.
+      |For models other than state machines, highlight and annotate take step, grant or object ids
       |in place of state names.
       |State machine conventions: `abstract sig State` and `abstract sig Event` extended only by `one sig`s;
       |`one sig Machine` with `var state: one State` and `var input: lone Event`;
@@ -77,6 +79,32 @@ object Mcp:
       args =>
         args.value.get("path").foreach(p => session.open(Path.of(p.str)))
         analysisReport(session)
+    ),
+    Tool(
+      "test_data",
+      "Tests derived from the model, for writing tests of an implementation. Cases marked `undecided` have a doubtful expected result: ask the user before writing them. For all cases at once, run `spec-maker testdata <model>`.",
+      ujson.Obj(
+        "status" -> string("only `confirmed` or only `undecided` cases; both if left out"),
+        "offset" -> integer("how many cases to skip, default 0"),
+        "limit" -> integer("how many cases to return, 1 to 200, default 50")
+      ),
+      Nil,
+      args =>
+        val status = args.value.get("status").map(_.str)
+        val offset = args.value.get("offset").fold(0)(_.num.toInt).max(0)
+        val limit = args.value.get("limit").fold(50)(_.num.toInt).max(1).min(200)
+        session.testData().map { data =>
+          val numbered = data.cases.zipWithIndex.map((c, i) => (s"test-${i + 1}", c))
+          val matching = numbered.filter((_, c) => status.forall(_ == c.status))
+          ujson.Obj(
+            "type" -> data.modelType,
+            "total" -> data.cases.size,
+            "undecided" -> data.cases.count(_.undecided),
+            "matching" -> matching.size,
+            "warnings" -> ujson.Arr.from(data.warnings.map(ujson.Str(_))),
+            "cases" -> ujson.Arr.from(matching.slice(offset, offset + limit).map((id, c) => c.json(id)))
+          )
+        }
     ),
     Tool(
       "find_scenarios",

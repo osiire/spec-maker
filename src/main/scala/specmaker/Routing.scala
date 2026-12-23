@@ -1,13 +1,10 @@
 package specmaker
 
-import edu.mit.csail.sdg.ast.Sig
 import edu.mit.csail.sdg.translator.A4Solution
 
 import java.nio.file.Path
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
-
-private def strings(xs: Vector[String]): ujson.Arr = ujson.Arr.from(xs.map(ujson.Str(_)))
 
 case class RouteStep(id: String, kind: String):
   def json: ujson.Obj = ujson.Obj("id" -> id, "kind" -> kind)
@@ -64,53 +61,22 @@ class RoutingAnalyzer(
     source: String,
     scope: Option[Int] = None,
     imported: (Path, String) => Unit = (_, _) => ()
-) extends AlloyFile(file, source, imported)
+) extends CaseModel(file, source, scope, imported)
     with Engine:
-  private val MaxCases = 500
-
-  private def sigs: Vector[Sig] = world.getAllReachableSigs.asScala.toVector
-
-  private def short(name: String): String = name.stripPrefix("this/").stripSuffix("$0")
 
   val routeSteps: Vector[RouteStep] =
-    val root = sigs.find(_.label == "this/Step").getOrElse(throw ModelError("the model needs `abstract sig Step`"))
-    def leaves(parent: Sig): Vector[Sig.PrimSig] =
-      sigs.collect { case s: Sig.PrimSig if s.parent == parent => s }
-    def below(s: Sig.PrimSig): Vector[RouteStep] =
-      if s.isOne != null then
-        // The kind is the sig it extends, or its own name if it extends Step directly.
-        val kind = if s.parent == root then s else s.parent
-        Vector(RouteStep(short(s.label), short(kind.label)))
-      else leaves(s).flatMap(below)
-    leaves(root).flatMap(below)
+    singletons("Step").map { s =>
+      // The kind is the sig it extends, or its own name if it extends Step directly.
+      val kind = if s.parent.label == "this/Step" then s else s.parent
+      RouteStep(short(s.label), short(kind.label))
+    }
 
-  private def solve(formula: String): A4Solution = query(formula, scope.fold("")(n => s"for $n"))
-
-  /** The tuples of `owner.field`, as names. */
-  private def tuples(solution: A4Solution, owner: String, field: String): Vector[Vector[String]] =
-    val sig = solution.getAllReachableSigs.asScala
-      .find(_.label == s"this/$owner")
-      .getOrElse(throw ModelError(s"the model needs `sig $owner`"))
-    val relation = sig.getFields.asScala
-      .find(_.label == field)
-      .getOrElse(throw ModelError(s"`sig $owner` needs a field `$field`"))
-    solution.eval(relation, 0).asScala.toVector.map(t => (0 until t.arity).toVector.map(c => short(t.atom(c))))
-
-  private lazy val any: A4Solution =
-    val solution = solve("some Input")
-    if !solution.satisfiable then throw ModelError("no input satisfies the facts: they may contradict each other")
-    solution
+  private lazy val any: A4Solution = anySolution("some Input")
 
   val properties: Vector[String] =
     sigs.find(_.label == "this/Input")
       .getOrElse(throw ModelError("the model needs `one sig Input`, with a field for each property"))
       .getFields.asScala.toVector.map(_.label)
-
-  /** The values in declaration order, each with the sig it extends, which names its property. */
-  private lazy val values: Vector[(String, String)] =
-    sigs.collect { case s: Sig.PrimSig if s.isOne != null && s.parent != null => short(s.label) -> short(s.parent.label) }
-
-  private def position(value: String): Int = values.indexWhere(_._1 == value)
 
   /** Arrow atoms by name. */
   private lazy val arrows: Map[String, Arrow] =
@@ -134,17 +100,7 @@ class RoutingAnalyzer(
     val used = tuples(solution, "Route", "used").map(_.last).sorted.map(arrows)
     (input, used)
 
-  /** The different inputs among the instances of `first`, up to `limit`. */
-  private def inputs(first: A4Solution, limit: Int): Vector[(Values, Vector[Arrow])] =
-    val found = mutable.LinkedHashMap[Values, Vector[Arrow]]()
-    var solution = first
-    var attempts = 0
-    while solution.satisfiable && found.size < limit && attempts < MaxCases * 2 do
-      val (input, used) = read(solution)
-      found.getOrElseUpdate(input, used)
-      attempts += 1
-      if found.size < limit then solution = solution.next()
-    found.toVector
+  private def inputs(first: A4Solution, limit: Int): Vector[(Values, Vector[Arrow])] = enumerate(first, limit)(read)
 
   /** Steps where the input stops short of an end, and where it goes two ways. */
   private def stops(used: Vector[Arrow]): (Vector[String], Vector[String]) =
@@ -159,6 +115,24 @@ class RoutingAnalyzer(
     inputs(solve(goal), count).zipWithIndex.map { case ((input, used), i) =>
       RouteCase(s"$idPrefix-${i + 1}", "query", input, used, Vector.empty)
     }
+
+  /** The steps an input passes, from the start, each after one that leads to it. */
+  private def path(used: Vector[Arrow]): Vector[String] =
+    var found = routeSteps.filter(_.kind == "Start").map(_.id)
+    var next = 0
+    while next < found.size do
+      found = (found ++ used.filter(_.from == found(next)).map(_.to)).distinct
+      next += 1
+    found
+
+  override def testData(report: Report): Either[String, TestData] = report match
+    case a: RoutingAnalysis =>
+      val cases = a.scenarios.map { c =>
+        val input = ujson.Obj.from(c.values.map((property, value) => property -> ujson.Str(value)))
+        TestCase("input", input, ujson.Obj("path" -> strings(path(c.arrows))), c.issues)
+      }
+      Right(TestData("routing", TestData.warnings(a.problems), cases))
+    case _ => Left("not the report of a routing")
 
   def analyze(): RoutingAnalysis =
     if !routeSteps.exists(_.kind == "Start") then throw ModelError("the model needs a step that extends `Start`")

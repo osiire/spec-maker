@@ -38,7 +38,7 @@ signatures, default 3), `--port N` (default 4517). For the AI, add them to `args
 
 Any Alloy 6 model can be opened. Its `check` and `run` commands are executed, and
 each instance or counterexample is drawn as objects and links, with the objects that
-satisfy the command or break the rule marked. See `examples/order_authz.als`.
+satisfy the command or break the rule marked.
 
 A model with `sig Step` and `sig Route` shows how data is routed: which path handles an input
 with which properties. Every input the facts allow is listed; choosing one highlights its
@@ -47,7 +47,30 @@ takes, inputs two arrows take, arrows no input takes, and broken `check` rules. 
 `one sig Input` with a field per property, `Arrow` (`from`, `to`, `when`) and
 `one sig Route` (`used`); see `examples/order_routing.als`.
 
-Drag the line beside the code to resize the two panels (double-click to reset).
+Drag the lines beside the code and below the diagram to resize the panels (double-click to reset).
+
+## Test data
+
+```
+./spec-maker.sh testdata examples/order.als > tests.json
+```
+
+The AI can also ask for it with the `test_data` tool. Each case has an `input`, the `expected`
+result and a `status`. A case is `undecided`, with `reasons`, when a broken rule or an
+ambiguity puts its expected result in doubt: confirm it before writing it as a test.
+
+- State machine: input sequences that together take every transition, and for each state
+  the inputs it does not accept. The transition taken to break a rule is the last one of
+  its counterexample.
+- Permission matrix: every request, with whether it is allowed.
+- Routing: every input, with the path it takes.
+
+A model with `sig Grant` and `sig Request` is shown as a permission matrix: who may do which
+action, and in which states. Every request is decided, so roles can also be combined to see
+what they allow together. Choosing a cell shows which grant allows each state. It reports
+broken `check` rules, grants that allow nothing and actions nobody can do. It needs
+`one sig Request` (`relation`, `roles`, `action`, `state`), `Grant` (`when`) and
+`one sig Decision` (`by`); see `examples/order_authz.als`.
 
 A model with `sig Machine` is shown as a state diagram. See `examples/order.als`.
 It needs:

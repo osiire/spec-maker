@@ -6,6 +6,7 @@ import java.nio.file.{Files, Path}
 private val Usage =
   """usage: spec-maker <command> <model.als> [--steps N] [--scope N] [--port N]
     |  check   analyze the model once and print the result
+    |  testdata  print tests for an implementation of the model, one per line
     |  view    serve the browser view
     |  mcp     serve the browser view and an MCP server on stdin/stdout""".stripMargin
 
@@ -57,6 +58,21 @@ private val Usage =
       println(ujson.Obj(report).render(indent = 2))
       // The exit status lets scripts tell whether the design has problems.
       sys.exit(if report("problems").arr.isEmpty then 0 else 1)
+    case "testdata" =>
+      val data = session.testData().fold(fail, identity)
+      def line(value: ujson.Value) = ujson.write(value)
+      val cases = data.cases.zipWithIndex.map((c, i) => s"    ${line(c.json(s"test-${i + 1}"))}")
+      println(s"""{
+  "model": ${line(ujson.Str(model.toString))},
+  "type": ${line(ujson.Str(data.modelType))},
+  "total": ${data.cases.size},
+  "undecided": ${data.cases.count(_.undecided)},
+  "warnings": ${line(ujson.Arr.from(data.warnings.map(ujson.Str(_))))},
+  "cases": [
+${cases.mkString(",\n")}
+  ]
+}""")
+      sys.exit(0)
     case "view" =>
       serve()
       Thread.currentThread.join()

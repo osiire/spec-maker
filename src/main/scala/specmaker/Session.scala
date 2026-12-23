@@ -144,6 +144,19 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
           case e @ (NonFatal(_) | _: StackOverflowError) => Left(s"the query failed: $e")
   }
 
+  /** Tests derived from the model as it is now. */
+  def testData(): Either[String, TestData] = synchronized {
+    refresh()
+    (error, analyzer, analysis) match
+      case (Some(message), _, _) => Left(message)
+      case (None, Some(current), Some(report)) =>
+        try current.testData(report)
+        catch
+          case e: edu.mit.csail.sdg.alloy4.Err => Left(e.toString)
+          case e @ (NonFatal(_) | _: StackOverflowError) => Left(s"making test data failed: $e")
+      case _ => Left("no model loaded")
+  }
+
   def show(id: String, step: Int): Either[String, Found] = synchronized {
     scenario(id) match
       case None => Left(s"no scenario $id; available: ${scenarios.map(_.id).mkString(", ")}")
@@ -158,7 +171,8 @@ class Session(initialFile: Path, steps: Int, scope: Option[Int] = None):
     // Objects of other models can be highlighted and annotated like states.
     val objects = scenarios.collect { case s: ObjectScenario => s.instances.flatMap(_.nodes.map(_.id)) }.flatten
     val routed = analysis.toVector.flatMap { case a: RoutingAnalysis => a.steps.map(_.id); case _ => Nil }
-    val known = machine.toVector.flatMap(_.states) ++ routed ++ objects
+    val grants = analysis.toVector.flatMap { case a: AuthzAnalysis => a.grants.map(_.id); case _ => Nil }
+    val known = machine.toVector.flatMap(_.states) ++ routed ++ grants ++ objects
     val knownEdges = machine.toVector.flatMap(_.edges)
     val bad = states.filterNot(known.contains) ++
       edges.filterNot(knownEdges.contains).map(e => s"${e.from} -${e.input}-> ${e.to}")

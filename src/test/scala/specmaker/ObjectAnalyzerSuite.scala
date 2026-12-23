@@ -3,7 +3,7 @@ package specmaker
 import java.nio.file.{Files, Path}
 
 class ObjectAnalyzerSuite extends munit.FunSuite:
-  private val file = Path.of("examples/order_authz.als")
+  private val file = Path.of("src/test/fixtures/order_authz.als")
   private val policy = Files.readString(file)
   private val order = Files.readString(Path.of("src/test/fixtures/order.als"))
   private val selfRefund = policy.replace("Finance in u.roles and u != o.owner and", "Finance in u.roles and")

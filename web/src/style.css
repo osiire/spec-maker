@@ -5,7 +5,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0; height: 100vh; display: grid;
-  grid-template: "header header" auto "error error" auto "main code" minmax(0, 1fr) "aside code" 14rem / minmax(0, 1fr) var(--code-width, 36rem);
+  grid-template: "header header" auto "error error" auto "main code" minmax(0, 1fr) "aside code" var(--panel-height, 14rem) / minmax(0, 1fr) var(--code-width, 36rem);
   font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text);
 }
 header { grid-area: header; display: flex; gap: 1rem; padding: .6rem 1rem; border-bottom: 1px solid #ddd; }
@@ -42,16 +42,32 @@ body.no-code { grid-template-columns: minmax(0, 1fr) 0; }
 body.no-code #code, body.no-code #splitter { display: none; }
 /* A grab area that straddles the border between the diagram and the code. */
 #splitter { grid-area: code; justify-self: start; width: 9px; margin-left: -5px; z-index: 10; cursor: col-resize; touch-action: none; }
-#splitter:hover, #splitter.dragging { background: var(--mark); opacity: .4; }
+#row-splitter { flex: none; height: 9px; margin-bottom: -5px; position: relative; z-index: 10; cursor: row-resize; touch-action: none; }
+#splitter:hover, #splitter.dragging, #row-splitter:hover, #row-splitter.dragging { background: var(--mark); opacity: .4; }
 .line { display: flex; }
 .line .number { flex: none; width: 3.5em; padding-right: 1em; text-align: right; color: var(--muted); user-select: none; }
 .line .text { white-space: pre; padding-right: 1rem; }
 .keyword { color: #6f42c1; font-weight: 600; }
 .comment { color: #2e7d32; font-style: italic; }
-body.routing { grid-template-rows: auto auto minmax(0, 1fr) 19rem; }
+body.routing { grid-template-rows: auto auto minmax(0, 1fr) var(--panel-height, 19rem); }
 body.routing aside { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); }
 table { width: 100%; border-collapse: collapse; }
 th { text-align: left; color: var(--muted); font-weight: normal; }
 th, td { padding: .15rem .4rem; }
 tr.bad td { color: var(--bad); }
 tr.active td { background: #e8eefc; }
+
+/* The permission matrix takes the place of the diagram. */
+#matrix { display: none; flex: 1; min-height: 0; overflow: auto; padding: .75rem 1rem; }
+body.authz #matrix { display: block; }
+body.authz #graph, body.authz #selection { display: none; }
+body.authz #player { display: block; max-height: 45%; overflow: auto; }
+body.authz { grid-template-rows: auto auto minmax(0, 1fr) var(--panel-height, 14rem); }
+.picker { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: .75rem; }
+.matrix th, .matrix td { border: 1px solid #ddd; padding: .4rem .6rem; }
+.matrix td { text-align: center; background: var(--panel); }
+.matrix td.denied { color: var(--muted); }
+.matrix td.bad { color: var(--bad); border: 2px solid var(--bad); }
+.matrix td.marked { background: #cfe0ff; }
+.matrix td.active { background: var(--mark); color: var(--on-mark); }
+.matrix tr.custom th { color: var(--mark); }

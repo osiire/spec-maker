@@ -1,5 +1,6 @@
 import cytoscape, { type ElementDefinition } from "cytoscape";
 import dagre from "cytoscape-dagre";
+import { accessCases, cellDetail, renderMatrix, type Cell, type Who } from "./matrix";
 import type { Arrow, Edge, Instance, ObjectScenario, RouteCase, Scenario, Selection, View } from "./types";
 
 cytoscape.use(dagre);
@@ -90,6 +91,56 @@ function select(selection: Selection): void {
 }
 
 const isMachine = () => view?.analysis?.type === "machine";
+
+// The permission matrix: the combination of roles being tried, and the cell being looked at.
+let combination: Who = { relation: "Other", roles: [] };
+let chosenCell: Cell | null = null;
+let followed: string | null = null;
+
+/** A scenario opened from the problem list or by the AI moves the matrix to its cell. */
+function followShownCase(current: View): void {
+  const id = current.shown?.id ?? null;
+  if (id === followed) return;
+  followed = id;
+  const found = accessCases(current).find((c) => c.id === id);
+  if (!found) return;
+  chosenCell = { relation: found.relation, roles: found.roles, action: found.action };
+  combination = { relation: found.relation, roles: found.roles };
+}
+
+function renderAuthz(current: View): void {
+  if (current.analysis?.type !== "authz") return;
+  followShownCase(current);
+  const pick = (who: Who) => {
+    combination = who;
+    render();
+  };
+  const choose = (cell: Cell) => {
+    chosenCell = cell;
+    select({ kind: "cell", ...cell });
+    render();
+  };
+  byId("matrix").replaceChildren(...renderMatrix(current, current.analysis, combination, chosenCell, pick, choose));
+  byId("player").replaceChildren(...cellDetail(current, current.analysis, chosenCell));
+}
+
+/** The grants of a policy, each highlighting the cells it allows when clicked. */
+function renderGrants(current: View): void {
+  if (current.analysis?.type !== "authz") return;
+  byId("scenarios").replaceChildren(
+    ...current.analysis.grants.map((g) => {
+      const on = current.highlight.states.includes(g.id);
+      const item = el("li", "", on ? "clickable active" : "clickable");
+      const notes = current.notes.filter((n) => n.state === g.id).map((n) => n.text);
+      item.append(el("strong", g.id), el("div", [g.when, ...notes].join(" · "), "muted"));
+      item.onclick = () => {
+        current.highlight.states = on ? [] : [g.id];
+        render();
+      };
+      return item;
+    }),
+  );
+}
 
 graph.on("tap", "node", (event) => {
   const id: string = event.target.id();
@@ -310,21 +361,24 @@ function renderLists(current: View): void {
   byId("problems").replaceChildren(...(problems.length ? problems : [el("li", none, "muted")]));
 
   const routing = current.analysis?.type === "routing";
-  byId("scenarios-title").textContent = routing ? "Inputs" : "Scenarios";
+  const authz = current.analysis?.type === "authz";
+  byId("scenarios-title").textContent = routing ? "Inputs" : authz ? "Grants" : "Scenarios";
+  if (authz) {
+    renderGrants(current);
+    return;
+  }
   if (routing) {
     renderCases(current);
     return;
   }
   byId("scenarios").replaceChildren(
-    ...current.scenarios.filter((s) => !("values" in s)).map((s) => {
+    ...current.scenarios.filter((s): s is Scenario | ObjectScenario => "steps" in s || "instances" in s).map((s) => {
       const item = el("li", "", "clickable");
       if (s.id === current.shown?.id) item.classList.add("active");
       const summary =
         "steps" in s
           ? s.steps.flatMap((x) => x.input ?? []).join(" → ") || "no input"
-          : "instances" in s
-            ? (s.instances[0]?.nodes.flatMap((n) => n.marks.filter(isWitness).map((m) => `${n.id} ${m}`)).join(", ") ?? "")
-            : "";
+          : (s.instances[0]?.nodes.flatMap((n) => n.marks.filter(isWitness).map((m) => `${n.id} ${m}`)).join(", ") ?? "");
       item.append(el("strong", s.title), el("div", summary, "muted"));
       item.onclick = () => show(s.id, 0);
       return item;
@@ -403,46 +457,52 @@ byId("toggle-code").onclick = (event) => {
   graph.fit(undefined, 30);
 };
 
-const splitter = byId("splitter");
-const codeWidth = "spec-maker.code-width";
-
-/** Sets the width of the code panel, leaving room for the diagram; null restores the default. */
-function resizeCode(width: number | null): void {
-  if (width === null) document.body.style.removeProperty("--code-width");
-  else document.body.style.setProperty("--code-width", `${Math.round(Math.max(200, Math.min(width, innerWidth - 320)))}px`);
-  graph.resize();
+/** Makes `handle` drag one panel's size, which is kept in a CSS variable and remembered. */
+function resizer(handle: HTMLElement, variable: string, size: (event: PointerEvent) => number): void {
+  const key = `spec-maker.${variable.slice(2)}`;
+  const apply = (value: string | null) => {
+    if (value) document.body.style.setProperty(variable, value);
+    else document.body.style.removeProperty(variable);
+    graph.resize();
+  };
+  // Fits the diagram to its new space and remembers the size for the next visit.
+  const done = () => {
+    graph.fit(undefined, 30);
+    const value = document.body.style.getPropertyValue(variable);
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  };
+  handle.onpointerdown = (event) => {
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add("dragging");
+  };
+  handle.onpointermove = (event) => {
+    if (handle.hasPointerCapture(event.pointerId)) apply(`${Math.round(size(event))}px`);
+  };
+  handle.onlostpointercapture = () => {
+    handle.classList.remove("dragging");
+    done();
+  };
+  handle.ondblclick = () => {
+    apply(null);
+    done();
+  };
+  apply(localStorage.getItem(key));
 }
 
-/** Fits the diagram to its new space and remembers the width for the next visit. */
-function resized(): void {
-  graph.fit(undefined, 30);
-  const width = document.body.style.getPropertyValue("--code-width");
-  if (width) localStorage.setItem(codeWidth, width);
-  else localStorage.removeItem(codeWidth);
-}
+const between = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 
-splitter.onpointerdown = (event) => {
-  event.preventDefault();
-  splitter.setPointerCapture(event.pointerId);
-  splitter.classList.add("dragging");
-};
-splitter.onpointermove = (event) => {
-  if (splitter.hasPointerCapture(event.pointerId)) resizeCode(innerWidth - event.clientX);
-};
-splitter.onlostpointercapture = () => {
-  splitter.classList.remove("dragging");
-  resized();
-};
-splitter.ondblclick = () => {
-  resizeCode(null);
-  resized();
-};
-
-const savedWidth = parseInt(localStorage.getItem(codeWidth) ?? "", 10);
-if (savedWidth) resizeCode(savedWidth);
+// The code panel keeps at least 200px, and leaves 320px for the diagram.
+resizer(byId("splitter"), "--code-width", (e) => between(innerWidth - e.clientX, 200, innerWidth - 320));
+// The handle sits above the player, so the panel below gets what is left under the two.
+resizer(byId("row-splitter"), "--panel-height", (e) =>
+  between(innerHeight - e.clientY - byId("player").offsetHeight, 80, innerHeight - 260),
+);
 
 function renderPlayer(current: View): void {
   const player = byId("player");
+  if (current.analysis?.type === "authz") return; // the matrix shows the chosen cell there
   if (current.analysis?.type === "routing") {
     renderRoutePlayer(current, player);
     return;
@@ -527,7 +587,7 @@ function renderObjectPlayer(current: View, player: HTMLElement): void {
 
 function renderSelection(): void {
   const s = view?.selection;
-  const text = !s
+  const text = !s || s.kind === "cell"
     ? ""
     : s.kind === "state"
       ? `Selected state ${s.state}`
@@ -546,7 +606,9 @@ function render(): void {
       ? `Diagram searched up to ${a.steps} steps, scope ${a.scope ?? "default"}`
       : a?.type === "routing"
         ? `Routing of ${routeCases(view).length} inputs`
-        : a
+        : a?.type === "authz"
+          ? `Permissions, ${accessCases(view).filter((c) => c.kind === "case").length} requests checked`
+          : a
           ? "Object view"
           : "";
   byId("error").textContent = view.error ? view.error + (view.analysis ? "\n(showing the last version that worked)" : "") : "";
@@ -557,8 +619,11 @@ function render(): void {
     document.body.classList.toggle("routing", a?.type === "routing");
     graph.resize(); // before renderGraph, which fits the diagram to the space left
   }
+  document.body.classList.toggle("authz", a?.type === "authz");
+  graph.resize();
   renderGraph(view);
   renderMarks(view);
+  renderAuthz(view);
   renderLists(view);
   renderPlayer(view);
   renderSelection();
