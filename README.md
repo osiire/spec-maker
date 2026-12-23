@@ -149,3 +149,7 @@ Routing and permissions:
 All models:
 
 - Notes and highlights live in memory and are lost when the server stops.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
